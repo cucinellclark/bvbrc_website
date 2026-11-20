@@ -67,12 +67,25 @@ define([
       }
 
       this.activeWorkspace = this.activeWorkspace || window.App.activeWorkspace;
-      this.activeWorkspacePath = this.activeWorkspacePath || window.App.activeWorkspacePath;
+      // Guard: Don't use activeWorkspacePath if it contains 'undefined'
+      var appPath = window.App.activeWorkspacePath;
+      if (appPath && appPath.indexOf && appPath.indexOf('undefined') !== -1) {
+        appPath = '';
+      }
+      this.activeWorkspacePath = this.activeWorkspacePath || appPath;
       this.inherited(arguments);
     },
 
     _setValueAttr: function (val) {
-      this.value = val || window.App.activeWorkspacePath;
+      // Guard: Don't use paths containing 'undefined'
+      var fallback = window.App.activeWorkspacePath;
+      if (fallback && fallback.indexOf && fallback.indexOf('undefined') !== -1) {
+        fallback = '';
+      }
+      if (val && val.indexOf && val.indexOf('undefined') !== -1) {
+        val = '';
+      }
+      this.value = val || fallback;
     },
 
     gethelp: function () {
@@ -206,6 +219,11 @@ define([
         });
       }
 
+      // Explicitly validate after all child widgets have started
+      // This ensures required fields (like output folder) are properly checked
+      // even when they start empty
+      this.validate();
+
       this._started = true;
     },
 
@@ -292,6 +310,9 @@ define([
         return;
       }
       return window.App.api.service('AppService.start_app2', [this.applicationName, values, start_params]).then(lang.hitch(this, function (results) {
+        // Immediately refresh job status and list so the new job appears in the UI
+        JobManager.refreshJobs();
+
         if (this.lookaheadJob) {
           var jobPath = `${this.output_path.value || ''}/${this.output_file.value || ''}`;
           var jobLabel = `${this.output_file.value || this.applicationName}`;
@@ -328,10 +349,6 @@ define([
         }
         _self.doSubmit(values, start_params).then(function (results) {
           console.log('Job Submission Results: ', results);
-
-          if (window.gtag) {
-            gtag('event', this.applicationName, { event_category: 'Services' });
-          }
 
           domClass.remove(_self.domNode, 'Working');
           domClass.add(_self.domNode, 'Submitted');
@@ -652,7 +669,9 @@ define([
           this.addLibraryRowFormFill(lrec, infoLabels, 'srrdata');
         }));
       }
-      if (local_job.srr_libs) {
+      // Some services' formatRerunJson() alias sra_libs to the same array as srr_libs;
+      // loading both would add every SRA run to the table twice.
+      if (local_job.srr_libs && local_job.srr_libs !== local_job.sra_libs) {
         local_job.srr_libs.forEach(lang.hitch(this, function (sra_lib) {
           var lrec = { _type: 'srr_accession', type: 'srr_accession', title: sra_lib['srr_accession'] };
           this.setupLibraryData(lrec, sra_lib, 'srr_accession');
@@ -805,7 +824,7 @@ define([
       return undefined;
     },
 
-    validateFasta: function (fastaText, seqType = 'aa', replace = true, firstName = 'record_1') {
+    validateFasta: function (fastaText, seqType = 'aa', replace = true, firstName = 'record_1', enforceTextLimit = true) {
       /*
       Calculates the validity of a FASTA file.
 
@@ -816,6 +835,8 @@ define([
       seqType: string
         Use 'dna' to indicate that the FASTA file should just be nucleotide sequences.
       firstName: The fasta id to call the first record.
+      enforceTextLimit: boolean
+        Apply the maximum size intended for FASTA data entered in a text field.
 
       Returns
       -------
@@ -841,7 +862,7 @@ define([
         message,
         trimFasta,
       };
-      if (!this.ignoreMaxFastaTextLimit && fastaText.length > this.maxFastaText) {
+      if (enforceTextLimit && !this.ignoreMaxFastaTextLimit && fastaText.length > this.maxFastaText) {
         reto.status = 'too_long';
         reto.message = 'The text input is too large. Save the data to a file.';
         return reto;

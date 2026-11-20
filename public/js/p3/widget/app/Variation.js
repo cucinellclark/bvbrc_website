@@ -84,6 +84,34 @@ define([
       // this.read2.set('value',"/" +  window.App.user.id +"/home/");
       // this.single_end_libs.set('value',"/" +  window.App.user.id +"/home/");
       // this.output_path.set('value',"/" +  window.App.user.id +"/home/");
+      
+      // Dynamic SNP caller filtering based on aligner selection
+      on(this.mapper, 'change', lang.hitch(this, function (selectedAligner) {
+        if (selectedAligner === "Snippy") {
+          this.caller.set("options", [{ label: "Snippy", value: "Snippy" }]);
+          this.caller.set("value", "Snippy");
+        } else {
+          const callerValue = this.caller.get("value");
+          this.caller.set("options", [
+            { label: "FreeBayes", value: "FreeBayes" },
+            { label: "BCFtools", value: "BCFtools" }
+          ]);
+          if (callerValue === "Snippy") {
+            this.caller.set("value", "FreeBayes");
+          } else {
+            this.caller.set("value", callerValue); // preserve current value if valid
+          }
+        }
+      }));
+
+      on(this.caller, 'change', lang.hitch(this, function (selectedCaller) {
+        if (selectedCaller === "Snippy" && this.mapper.get("value") !== "Snippy") {
+          this.mapper.set("value", "Snippy");
+          this.caller.set("options", [{ label: "Snippy", value: "Snippy" }]);
+          this.caller.set("value", "Snippy");
+        }
+      }));
+
       this._started = true;
       this.form_flag = false;
       try {
@@ -283,6 +311,11 @@ define([
       domClass.remove(this.domNode, 'Working');
       domClass.remove(this.domNode, 'Error');
       domClass.remove(this.domNode, 'Submitted');
+      this.clearLibraries();
+    },
+
+    // Remove every library from the store and the library table.
+    clearLibraries: function () {
       var toDestroy = [];
       this.libraryStore.data.forEach(lang.hitch(this, function (lrec) {
         toDestroy.push(lrec._id);
@@ -291,6 +324,19 @@ define([
       toDestroy.forEach(lang.hitch(this, function (id) {
         this.destroyLibRow(id, '_id');
       }));
+    },
+
+    // After a job is accepted, clear the library list so it is not silently
+    // resubmitted with the next job set up in this tab.
+    doSubmit: function (values, start_params) {
+      var def = this.inherited(arguments);
+      if (def && typeof def.then === 'function') {
+        return def.then(lang.hitch(this, function (results) {
+          this.clearLibraries();
+          return results;
+        }));
+      }
+      return def;
     },
 
 
@@ -446,6 +492,10 @@ define([
     },
 
     checkBaseParameters: function (values, submit_values) {
+      // Start from fresh per-instance arrays; AppBase declares these on the shared prototype.
+      this.paired_end_libs = [];
+      this.single_end_libs = [];
+      this.sra_libs = [];
       var pairedList = this.libraryStore.query({ _type: 'paired' });
       var pairedAttrs = ['read1', 'read2'];
       var singleAttrs = ['read'];

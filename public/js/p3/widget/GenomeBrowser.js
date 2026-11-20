@@ -20,7 +20,7 @@ define([
   'JBrowse/GenomeView',
   './DataItemFormatter',
   'dijit/Dialog',
-  'dojo/keys'
+  'dojo/keys', '../auth/authHeaders'
 ], function (
   declare, WidgetBase, JBrowser,
   domConstruct, lang, domGeometry,
@@ -41,8 +41,8 @@ define([
   InfoDialog,
   FileDialog,
   GenomeView, DataItemFormatter,
-  Dialog, keys
-) {
+  Dialog, keys,
+  authHeader) {
   window.featureDialogContent = function (feature) {
     var content = DataItemFormatter(feature.data, 'feature_data', { linkTitle: true });
     if (!window.featureDialog) {
@@ -190,7 +190,13 @@ define([
       (function () {
 
         // add a moreMatches class to our hacked-in "more options" option
-        var dropDownProto = eval(this.locationBox.dropDownClass).prototype;
+        // Use lang.getObject() instead of eval() to safely resolve the class name
+        // Ensure dropDownClass is a valid string
+        var dropDownClass = this.locationBox.dropDownClass;
+        if (typeof dropDownClass !== 'string' || !dropDownClass) {
+          dropDownClass = 'dijit.form._ComboBoxMenu';
+        }
+        var dropDownProto = lang.getObject(dropDownClass).prototype;
         var oldCreateOption = dropDownProto._createOption;
         dropDownProto._createOption = function (item) {
           var option = oldCreateOption.apply(this, arguments);
@@ -343,7 +349,11 @@ define([
         .replace(/^accn\|/, '')
         .replace(/^sid\|\d+\|accn\|/, '') // handle legacy PATRIC format
         .replace(/^.+\|accn\|/, '') // handle crazy rockhopper id requirements
-        .replace(/\|$/g, ''); // handle crazy rockhopper id requirements
+        .replace(/\|$/g, '') // handle crazy rockhopper id requirements
+        // Drop the version from NCBI-style accessions (NC_000067.6 -> nc_000067). Host-genome
+        // BAMs from the RNA-Seq service use versioned names from the NCBI FASTA, but BV-BRC
+        // genome_sequence names are unversioned, so without this BAM tracks show nothing.
+        .replace(/^([a-z]{1,6}_?[a-z]{0,4}\d{5,})\.\d+$/, '$1');
       // not sure what this was for but it was causing problems when loweringCase with ID like "JEZL01000001" turning to jezl1000001
       //              .replace(/^([a-z]*)0+/, '$1')
 
@@ -710,7 +720,13 @@ define([
         var thisB = this;
 
         console.log('refSeqs url: ', this.config.refSeqs.url);
-        request(this.config.refSeqs.url, { handleAs: 'text' })
+        request(this.config.refSeqs.url, {
+          handleAs: 'text',
+          headers: {
+            'X-Requested-With': null,
+            Authorization: authHeader()
+          }
+        })
           .then(
             lang.hitch(this, function (o) {
               var refseqConfig = dojo.fromJson(o);
@@ -1039,6 +1055,13 @@ define([
         jbrowseConfig.stores = JSON.parse(state.hashParams.addStores);
       }
 
+      // update chunksize to allow larger files nb 12/09/2025
+      Object.values(jbrowseConfig.stores).forEach(store => {
+        if (store.type === "JBrowse/Store/SeqFeature/BAM") {
+          store.chunkSizeLimit = 15000000; // 15MB
+        }
+      });
+
       // console.log("jbrowseConfig", jbrowseConfig);
 
       this.set('jbrowseConfig', jbrowseConfig);
@@ -1049,7 +1072,10 @@ define([
       if (!config) {
         return;
       }
+
+      // Store config for later if not visible yet
       if (!this.visible) {
+        this._pendingConfig = config;
         return;
       }
 
@@ -1057,6 +1083,28 @@ define([
         console.log('Browser config: ', config);
 
         this._browser = new Browser(config);
+
+        // Ensure proper layout after browser is completely initialized
+        var self = this;
+        this._browser.afterMilestone('completely initialized', function() {
+          if (self._browser && self._browser.view) {
+            // For small genomes, the initial zoom calculation may be wrong if dimensions weren't set correctly
+            // Force recalculation of dimensions and re-navigate to fix positioning
+            var currentLoc = self._browser.view.visibleRegion();
+            self._browser.view.sizeInit();
+
+            // Re-navigate to the same location with corrected dimensions
+            if (currentLoc) {
+              self._browser.navigateToLocation({
+                ref: currentLoc.ref,
+                start: currentLoc.start,
+                end: currentLoc.end
+              });
+            }
+
+            self._browser.view.showVisibleBlocks(true);
+          }
+        });
       } else {
 
         console.log('Browser Already Exists');
@@ -1079,6 +1127,13 @@ define([
       if (this.visible && !this._firstView) {
         // console.log("Trigger First View: ", this.id)
         this.onFirstView();
+        this._firstView = true;
+
+        // If we have a pending config, create the browser now that we're visible
+        if (this._pendingConfig && !this._browser) {
+          this.onSetJBrowseConfig('jbrowseConfig', null, this._pendingConfig);
+          this._pendingConfig = null;
+        }
       }
     },
 

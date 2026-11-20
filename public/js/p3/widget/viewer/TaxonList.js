@@ -1,14 +1,14 @@
 define([
-  'dojo/_base/declare', './TabViewerBase', 'dojo/topic',
+  'dojo/_base/declare', './TabViewerBase', 'dojo/topic', 'dojo/dom-construct',
   'dijit/layout/ContentPane',
   '../TaxonGridContainer', '../../util/QueryToEnglish',
-  '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang'
+  '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../../auth/authHeaders'
 ], function (
-  declare, TabViewerBase, Topic,
+  declare, TabViewerBase, Topic, domConstruct,
   ContentPane,
   TaxonGridContainer, QueryToEnglish,
-  PathJoin, xhr, lang
-) {
+  PathJoin, xhr, lang,
+  authHeader) {
   return declare([TabViewerBase], {
     baseClass: 'TaxonList',
     disabled: false,
@@ -33,7 +33,7 @@ define([
         headers: {
           accept: 'application/solr+json',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }).then(function (res) {
@@ -98,7 +98,7 @@ define([
       this.viewer.addChild(this.taxons);
     },
     onSetTotalTaxons: function (attr, oldVal, newVal) {
-      this.totalCountNode.innerHTML = ' ( ' + newVal + ' Taxa ) ';
+      this.totalCountNode.textContent = ' ( ' + newVal + ' Taxa ) ';
     },
     hideWarning: function () {
       if (this.warningPanel) {

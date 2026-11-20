@@ -5,8 +5,9 @@ define([
   'rql/parser', './FilteredValueButton', 'dojo/query', 'dojo/_base/Deferred',
   'dojo/data/ObjectStore', 'dojo/store/Memory', 'dojox/form/CheckedMultiSelect',
   'dijit/form/DropDownButton', 'dijit/DropDownMenu',
-  'dijit/Dialog', 'dijit/form/Button', 'dijit/form/Select', './AdvancedSearchRowForm',
-  'dijit/focus', '../util/PathJoin', '../util/constructMetadataName'
+  'dijit/Dialog', 'dijit/form/Button', 'dijit/form/CheckBox', 'dijit/form/Select', './AdvancedSearchRowForm',
+  'dijit/focus', '../util/PathJoin', '../util/constructMetadataName',
+  'dojo/debounce', '../auth/authHeaders', '../util/dateRangeWithinQuery', '../util/joinTooBroad'
 ], function (
   declare, ContainerActionBar, lang,
   domConstruct, domGeometry, domStyle, domClass,
@@ -14,9 +15,9 @@ define([
   RQLParser, FilteredValueButton, Query, Deferred,
   ObjectStore, Memory, CheckedMultiSelect,
   DropDownButton, DropDownMenu,
-  Dialog, Button, Select, AdvancedSearchRowForm,
-  focusUtil, PathJoin, constructMetadataName
-) {
+  Dialog, Button, CheckBox, Select, AdvancedSearchRowForm,
+  focusUtil, PathJoin, constructMetadataName,
+  debounce, authHeader, dateRangeWithinQuery, joinTooBroad) {
 
   function sortByLabel(firstEl, secondEl) {
     return (firstEl['label'] < secondEl['label']) ? -1 : (firstEl['label'] > secondEl['label'] ? 1 : 0)
@@ -189,11 +190,13 @@ define([
 
       this.set('query', state.search);
 
-      // for each of the facet widgets, get updated facet counts and update the content.
+      // for each of the facet widgets, clear selection
       Object.keys(this._ffWidgets).forEach(function (category) {
         this._ffWidgets[category].clearSelection();
-        this._updateFilteredCounts(category, parsedFilter ? parsedFilter.byCategory : false, parsedFilter ? parsedFilter.keywords : []);
       }, this);
+
+      // Note: facet counts are fetched via _setQueryAttr which is triggered by set('query') above
+      // No need to explicitly call _updateAllFilteredCounts here
 
       // for each of the selected items in the filter, toggle the item on in  ffWidgets
       if (parsedFilter && parsedFilter.selected) {
@@ -345,6 +348,32 @@ define([
 
       const _self = this;
 
+      // Select Columns: moves dgrid's built-in "+" column hider into a toolbar dialog
+      this.buildSelectColumnsDialog();
+      this.addAction('SelectColumns', 'fa icon-columns fa-2x', {
+        style: { 'font-size': '.5em', width: '100px' },
+        label: 'SELECT COLUMNS',
+        validType: ['*'],
+        tooltip: 'Show or hide grid columns'
+      },
+        (() => {
+          _self.refreshSelectColumnsDialog();
+          _self.SelectColumnsDialog.show();
+        }),
+        true,
+        this.rightButtons
+      );
+
+      const columnsGrid = this.getSelectColumnsGrid();
+      if (columnsGrid && typeof columnsGrid.toggleColumnHiddenState === 'function') {
+        domClass.add(columnsGrid.domNode, 'hasSelectColumnsAction');
+        this.own({
+          remove: function () {
+            domClass.remove(columnsGrid.domNode, 'hasSelectColumnsAction');
+          }
+        });
+      }
+
       this.addAction('ToggleFilters', 'fa icon-filter fa-2x', {
         style: { 'font-size': '.5em' },
         label: 'FILTERS',
@@ -376,6 +405,10 @@ define([
         },
           // callback
           (() => {
+            Object.keys(_self._ffWidgets).forEach(function (cat) {
+              _self._ffWidgets[cat].applyRange()
+            });
+
             if (_self.state && _self.state.hashParams && _self.state.hashParams.filter) {
               on.emit(this.domNode, 'SetAnchor', {
                 bubbles: true,
@@ -466,8 +499,11 @@ define([
       this.keywordSearch = Textbox({ style: 'width: 300px;' });
       this.keywordSearch.set('intermediateChanges', true);
 
-      this.keywordSearch.on('change', lang.hitch(this, function (val) {
-        if (val) {
+      const searchHandler = lang.hitch(this, function (val) {
+        if (val && val.length > 0 && val.length < 3) {
+          return;
+        }
+          if (val) {
           domClass.remove(clear, 'dijitHidden');
         } else {
           domClass.add(clear, 'dijitHidden');
@@ -478,7 +514,8 @@ define([
           category: 'keywords',
           value: val
         });
-      }));
+      });
+      this.keywordSearch.on('change', debounce(searchHandler, 750));
       domConstruct.place(this.keywordSearch.domNode, ktop, 'last');
       this.watch('state', lang.hitch(this, 'onSetState'));
 
@@ -561,6 +598,9 @@ define([
           filter = 'false';
         }
         this.set('filter', filter);
+
+        // Refresh all facet counts based on the new filter
+        this._refreshAllFacets();
       }));
 
       // advanced search
@@ -574,7 +614,109 @@ define([
       }), true, this.containerNode);
     },
 
+    _refreshAllFacets: function () {
+      // Build the full query with current search + current filters
+      let q = [];
+
+      if (this.query) {
+        q.push((this.query && (this.query.charAt(0) == '?')) ? this.query.substr(1) : this.query);
+      }
+
+      if (this.filter && this.filter !== 'false') {
+        q.push(this.filter);
+      }
+
+      if (q.length == 0) {
+        return; // No query to fetch facets for
+      } else if (q.length == 1) {
+        q = q[0];
+      } else {
+        q = 'and(' + q.join(',') + ')';
+      }
+
+      // Fetch all facets in a single API call
+      const self = this;
+      this.getFacets('?' + q).then(function (facets) {
+        if (!facets) {
+          return;
+        }
+        self._clearFacetUnavailable();
+        // Update all facet widgets with the returned data
+        Object.keys(facets).forEach(function (category) {
+          if (self._ffWidgets[category]) {
+            self._ffWidgets[category].set('data', facets[category]);
+          }
+        });
+      }, function (err) {
+        console.error('_refreshAllFacets: error fetching facets:', err);
+      });
+    },
+
+    _updateAllFilteredCounts: function (selectionMap, keywords) {
+      selectionMap = selectionMap || {};
+
+      // Build filter query excluding all selected categories (they'll be updated from the facet response)
+      let ffilter = [];
+
+      if (keywords) {
+        keywords.forEach(function (k) {
+          ffilter.push('keyword(' + encodeURIComponent(k) + ')');
+        });
+      }
+
+      Object.keys(selectionMap).forEach(function (cat) {
+        if (selectionMap[cat]) {
+          if (selectionMap[cat].length == 1) {
+            ffilter.push('eq(' + encodeURIComponent(cat) + ',' + encodeURIComponent(selectionMap[cat][0]) + ')');
+          } else if (selectionMap[cat].length > 1) {
+            ffilter.push('or(' + selectionMap[cat].map(function (c) {
+              return 'eq(' + encodeURIComponent(cat) + ',' + encodeURIComponent(c) + ')';
+            }).join(',') + ')');
+          }
+        }
+      }, this);
+
+      if (ffilter.length < 1) {
+        ffilter = '';
+      } else if (ffilter.length == 1) {
+        ffilter = ffilter[0];
+      } else {
+        ffilter = 'and(' + ffilter.join(',') + ')';
+      }
+
+      let q = [];
+
+      if (this.query) {
+        q.push((this.query && (this.query.charAt(0) == '?')) ? this.query.substr(1) : this.query);
+      }
+      if (ffilter) {
+        q.push(ffilter);
+      }
+
+      if (q.length == 1) {
+        q = q[0];
+      } else if (q.length > 1) {
+        q = 'and(' + q.join(',') + ')';
+      }
+
+      // Fetch all facets in a single API call
+      this.getFacets('?' + q).then(lang.hitch(this, function (facets) {
+        if (!facets) {
+          return;
+        }
+        this._clearFacetUnavailable();
+        // Update all facet widgets with the returned data
+        Object.keys(facets).forEach(function (category) {
+          if (this._ffWidgets[category]) {
+            this._ffWidgets[category].set('data', facets[category]);
+          }
+        }, this);
+      }));
+    },
+
     _updateFilteredCounts: function (category, selectionMap, keywords) {
+      // Deprecated: Use _updateAllFilteredCounts instead for better performance
+      // This method is kept for backward compatibility but now calls the batch version
       selectionMap = selectionMap || {};
       const cats = Object.keys(selectionMap);
       const w = this._ffWidgets[category];
@@ -695,8 +837,20 @@ define([
       }));
     },
     buildAddFilters: function () {
+      // Helper to get field name from facetFields entry (handles both string and object formats)
+      const getFieldName = (ff) => typeof ff === 'object' ? ff.field : ff;
+      // Helper to check if a facetField entry is hidden
+      const isHidden = (ff) => typeof ff === 'object' && ff.facet_hidden;
+      // Helper to find array index by field name
+      const findFieldIndex = (fieldName) => {
+        for (let i = 0; i < this.facetFields.length; i++) {
+          if (getFieldName(this.facetFields[i]) === fieldName) return i;
+        }
+        return -1;
+      };
+
       const fields = this.facetFields.map((ff) => {
-        const field = ff.field || ff;
+        const field = getFieldName(ff);
         return { id: field, label: constructMetadataName(field), value: field }
       })
       const m_store = new Memory({
@@ -709,31 +863,40 @@ define([
         sortByLabel: false,
         store: os
       })
-      // pre-populate existing facets
-      const pre_selected = this.facetFields.filter((ff) => !ff.facet_hidden).map((ff) => ff.field)
+      // pre-populate existing facets (non-hidden ones)
+      const pre_selected = this.facetFields.filter((ff) => !isHidden(ff)).map((ff) => getFieldName(ff))
       selectBox.set('value', pre_selected)
 
       on(selectBox, 'click', lang.hitch(this, function () {
         const all_selected = selectBox.get('value')
         const set_selected = new Set(all_selected)
-        const all_exists = this.facetFields.filter(ff => !ff.facet_hidden).map(ff => ff.field)
+        const all_exists = this.facetFields.filter(ff => !isHidden(ff)).map(ff => getFieldName(ff))
         const set_exists = new Set(all_exists)
         const set_added = setDifference(set_selected, set_exists)
         const set_removed = setDifference(set_exists, set_selected)
 
-        set_added.forEach((ff) => {
-          const idx = os.objectStore.index[ff]
-          this.facetFields[idx].facet_hidden = false
-          if (this._ffWidgets[ff]) {
-            this._ffWidgets[ff].toggleHidden()
+        set_added.forEach((fieldName) => {
+          const idx = findFieldIndex(fieldName);
+          if (idx === -1) return;
+          const ff = this.facetFields[idx];
+          if (typeof ff === 'object') {
+            ff.facet_hidden = false;
+          }
+          if (this._ffWidgets[fieldName]) {
+            this._ffWidgets[fieldName].toggleHidden()
           } else {
-            this.addNewCategory(ff, this.facetFields[idx].type)
+            const fieldType = (typeof ff === 'object' && ff.type) || 'str';
+            this.addNewCategory(fieldName, fieldType)
           }
         })
-        set_removed.forEach((ff) => {
-          const idx = os.objectStore.index[ff]
-          this.facetFields[idx].facet_hidden = true
-          this.removeCategory(ff)
+        set_removed.forEach((fieldName) => {
+          const idx = findFieldIndex(fieldName);
+          if (idx === -1) return;
+          const ff = this.facetFields[idx];
+          if (typeof ff === 'object') {
+            ff.facet_hidden = true;
+          }
+          this.removeCategory(fieldName)
         })
       }))
 
@@ -742,6 +905,9 @@ define([
         class: 'facetColumnSelector',
         style: 'display: none'
       })
+      // Note: Adding CheckedMultiSelect to DropDownMenu causes _setSelected errors
+      // because CheckedMultiSelect doesn't implement _setSelected. This is a known
+      // limitation - the gear dropdown may show errors when hovering over items.
       menu.addChild(selectBox)
       const button = new DropDownButton({
         iconClass: 'fa icon-gear fa-lg',
@@ -769,6 +935,78 @@ define([
       this._Searches[this._SearchesIdx] = _row
       this._SearchesIdx++;
     },
+    getSelectColumnsGrid: function () {
+      const container = this.currentContainerWidget;
+      return container && (container.getSelectColumnsGrid ? container.getSelectColumnsGrid() : container.grid);
+    },
+    buildSelectColumnsDialog: function () {
+      this.SelectColumnsPanel = domConstruct.create('div', {
+        'class': 'SelectColumnsPanel'
+      });
+      this.SelectColumnsDialog = new Dialog({
+        title: 'Select Columns',
+        content: this.SelectColumnsPanel,
+        'class': 'SelectColumnsDialog'
+      });
+      this.own(this.SelectColumnsDialog);
+    },
+    refreshSelectColumnsDialog: function () {
+      this.SelectColumnsDialog.getChildren().forEach(function (widget) {
+        widget.destroyRecursive();
+      });
+      domConstruct.empty(this.SelectColumnsPanel);
+      const grid = this.getSelectColumnsGrid();
+      if (!grid || !grid.subRows || !grid.subRows[0]) {
+        domConstruct.create('div', { innerHTML: 'No columns available.' }, this.SelectColumnsPanel);
+        return;
+      }
+      const subRow = grid.subRows[0];
+      // Group by col.group (default 'common')
+      const groups = {};
+      const groupOrder = [];
+      subRow.forEach(function (col) {
+        if (col.unhidable) return;
+        const g = col.group || 'common';
+        if (!groups[g]) {
+          groups[g] = [];
+          groupOrder.push(g);
+        }
+        groups[g].push(col);
+      });
+
+      groupOrder.forEach(lang.hitch(this, function (g) {
+        const section = domConstruct.create('div', {
+          'class': 'SelectColumnsSection'
+        }, this.SelectColumnsPanel);
+        if (g !== 'common') {
+          domConstruct.create('div', {
+            innerHTML: g,
+            'class': 'SelectColumnsGroupHeader'
+          }, section);
+        }
+        const grid2col = domConstruct.create('div', {
+          'class': 'SelectColumnsGrid'
+        }, section);
+        groups[g].forEach(lang.hitch(this, function (col) {
+          const row = domConstruct.create('div', {
+            'class': 'SelectColumnsRow'
+          }, grid2col);
+          const cb = new CheckBox({
+            checked: !col.hidden,
+            onChange: function (checked) {
+              grid.toggleColumnHiddenState(col.id, !checked);
+            }
+          });
+          domConstruct.place(cb.domNode, row);
+          const labelText = (col.label !== undefined && col.label !== null && col.label !== '') ? col.label : col.field;
+          domConstruct.create('label', {
+            innerHTML: labelText,
+            'class': 'SelectColumnsLabel',
+            'for': cb.id
+          }, row);
+        }));
+      }));
+    },
     buildAdvancedSearchPanel: function () {
       this.AdvancedSearchPanel = domConstruct.create('div', {
         'class': 'FormPanel'
@@ -777,7 +1015,8 @@ define([
       const searchableFields = this.advancedSearchFields || this.facetFields.filter((ff) => ff.search)
       this.fieldSelectOptions = searchableFields.map((ff) => {
         const field = ff.field || ff;
-        return { label: constructMetadataName(field), value: field }
+        const label = ff.label || field;
+        return { label: constructMetadataName(label), value: field }
       })
       this.fieldTypes = {}
       searchableFields.forEach((ff) => {
@@ -813,22 +1052,39 @@ define([
         if (condition.type === 'str') {
           q = `${condition.op === 'NOT' ? 'ne' : 'eq'}(${condition.column},${encodeURIComponent(condition.value)})`;
         } else if (condition.type === 'date') {
-          const encode = (date) => {
-            if (!date) {
-              return '';
+          // Supports partial dates: YYYY, YYYY-MM, or YYYY-MM-DD
+          const encodeDateBound = (dateStr, isUpperBound) => {
+            if (!dateStr) return '';
+            const parts = dateStr.split('-').map(Number);
+            const year = parts[0];
+            let month, day, hour, min, sec;
+            if (isUpperBound) {
+              if (parts.length === 1) {
+                month = 11; day = 31;
+              } else if (parts.length === 2) {
+                month = parts[1] - 1;
+                day = new Date(Date.UTC(year, parts[1], 0)).getUTCDate();
+              } else {
+                month = parts[1] - 1; day = parts[2];
+              }
+              hour = 23; min = 59; sec = 59;
+            } else {
+              if (parts.length === 1) {
+                month = 0; day = 1;
+              } else if (parts.length === 2) {
+                month = parts[1] - 1; day = 1;
+              } else {
+                month = parts[1] - 1; day = parts[2];
+              }
+              hour = 0; min = 0; sec = 0;
             }
-
-            const parsedDate = new Date(date);
-            const utcDate = new Date(Date.UTC(
-              parsedDate.getUTCFullYear(),
-              parsedDate.getUTCMonth(),
-              parsedDate.getUTCDate()
-            ));
-            return encodeURIComponent(utcDate.toISOString());
+            return encodeURIComponent(
+              new Date(Date.UTC(year, month, day, hour, min, sec)).toISOString()
+            );
           };
 
-          const lowerBound = encode(condition.from);
-          const upperBound = encode(condition.to);
+          const lowerBound = encodeDateBound(condition.from, false);
+          const upperBound = encodeDateBound(condition.to, true);
 
           if (lowerBound && upperBound) {
             q = `between(${condition.column},${lowerBound},${upperBound})`;
@@ -898,40 +1154,57 @@ define([
       if (!query) {
         return;
       }
-      if (query == this.query) {
+      // Allow empty query string to pass through if explicitly set
+      const queryStr = (query && query.charAt && query.charAt(0) == '?') ? query.substr(1) : (query || '');
+
+      if (queryStr == this.query) {
         return;
       }
-      this._set('query', query);
-      this.getFacets(query).then(lang.hitch(this, function (facets) {
+      this._set('query', queryStr);
+
+      const self = this;
+      this.getFacets('?' + queryStr).then(function (facets) {
         if (!facets) {
           return;
         }
+        self._clearFacetUnavailable();
 
         Object.keys(facets).forEach(function (cat) {
-          if (this._ffWidgets[cat]) {
-            const selected = this.state.selected;
-            this._ffWidgets[cat].set('data', facets[cat], selected);
+          if (self._ffWidgets[cat]) {
+            const selected = self.state.selected;
+            self._ffWidgets[cat].set('data', facets[cat], selected);
           }
-        }, this);
-
+        });
       }, function (err) {
         console.error('Error Getting Facets: ', err)
-      }));
+      });
 
     },
 
     getFacets: function (query, facetFields) {
-      if (!query || query == '?' || facetFields === undefined) {
+      // Fix: allow facetFields to be undefined and use this.facetFields as default
+      const fieldsToUse = facetFields || this.facetFields;
+
+      if (!query || query == '?') {
         const def = new Deferred();
         def.resolve(false);
         return def.promise;
       }
 
-      const facets = 'facet(' + (facetFields || this.facetFields).map((field) => {
-        return ( typeof (field) === 'string' ) ? `(field,${field})` : `(field,${field.field})`;
-      }).join(',') + ',(mincount,1),(limit,-1))';
+      if (!fieldsToUse || fieldsToUse.length === 0) {
+        const def = new Deferred();
+        def.resolve(false);
+        return def.promise;
+      }
 
-      const url = PathJoin(this.apiServer, this.dataModel, `?${query}&limit(1)&${facets}`)
+      // Remove leading '?' if present
+      const queryStr = (query && query.charAt(0) == '?') ? query.substr(1) : query;
+
+      const facets = 'facet(' + fieldsToUse.map((field) => {
+        return ( typeof (field) === 'string' ) ? `(field,${field})` : `(field,${field.field})`;
+      }).join(',') + ',(mincount,1),(limit,100))';
+
+      const url = PathJoin(this.apiServer, this.dataModel, `?${dateRangeWithinQuery(queryStr)}&limit(1)&${facets}`)
       const fr = xhr(url, {
         method: 'GET',
         handleAs: 'json',
@@ -939,18 +1212,67 @@ define([
           accept: 'application/solr+json',
           'content-type': 'application/rqlquery+x-www-form-urlencoded',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         }
       });
 
       return fr.then((res) => {
         if (res && res.facet_counts && res.facet_counts.facet_fields) {
-          return parseFacetCounts(res.facet_counts.facet_fields)
+          return parseFacetCounts(res.facet_counts.facet_fields);
         }
+        return null;
       }, (err) => {
+        // A taxon page's facet panel issues the same genome(...) join as the grid, so it
+        // is refused by the same guard. Render the panel's empty state from the error
+        // rather than leaving stale facets and a console-only explanation.
+        // See p3_api/Docs/CLIENT-join-too-broad.md.
+        if (joinTooBroad.isJoinTooBroad(err)) {
+          this._showFacetUnavailable(joinTooBroad.parse(err));
+          return null;
+        }
         console.error(`XHR Error with Facet Request. There was an error retreiving facets from: ${url}`)
         return err
       });
+    },
+
+    /**
+     * Replace the facet list with a short note. Deliberately terse: the grid body carries
+     * the full explanation and the drill-down links, and repeating all of that in a narrow
+     * sidebar would crowd out the thing the user needs to click.
+     */
+    _showFacetUnavailable: function (info) {
+      if (!this.fullViewContentNode) { return; }
+
+      Object.keys(this._ffWidgets || {}).forEach(function (cat) {
+        const w = this._ffWidgets[cat];
+        if (w && w.domNode) { domStyle.set(w.domNode, 'display', 'none'); }
+      }, this);
+
+      if (this._facetUnavailableNode) {
+        domConstruct.destroy(this._facetUnavailableNode);
+      }
+      this._facetUnavailableNode = domConstruct.create('div', {
+        className: 'FacetUnavailable'
+      }, this.fullViewContentNode, 'first');
+
+      const count = info && info.genomeCount !== undefined
+        ? joinTooBroad.formatCount(info.genomeCount) + ' genomes'
+        : 'This selection';
+      this._facetUnavailableNode.appendChild(document.createTextNode(
+        'Filters unavailable: ' + count + ' is too many to summarise. Narrow the taxon to use filters.'
+      ));
+    },
+
+    /** Undo _showFacetUnavailable once a query succeeds again. */
+    _clearFacetUnavailable: function () {
+      if (this._facetUnavailableNode) {
+        domConstruct.destroy(this._facetUnavailableNode);
+        this._facetUnavailableNode = null;
+        Object.keys(this._ffWidgets || {}).forEach(function (cat) {
+          const w = this._ffWidgets[cat];
+          if (w && w.domNode) { domStyle.set(w.domNode, 'display', ''); }
+        }, this);
+      }
     },
     startup: function () {
       if (this._started) {

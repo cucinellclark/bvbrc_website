@@ -1,12 +1,12 @@
 define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/when', 'dojo/request', 'dojo/dom-construct',
   'dijit/layout/ContentPane',
-  './Base', '../../util/PathJoin', '../PathwayMapContainer'
+  './Base', '../../util/PathJoin', '../PathwayMapContainer', '../../auth/authHeaders'
 ], function (
   declare, lang, when, request, domConstruct,
   ContentPane,
-  ViewerBase, PathJoin, PathwayMapContainer
-) {
+  ViewerBase, PathJoin, PathwayMapContainer,
+  authHeader) {
   return declare([ViewerBase], {
     disabled: false,
     query: null,
@@ -64,7 +64,7 @@ define([
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
-          Authorization: window.App.authorizationToken
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }), function (response) {
@@ -81,7 +81,7 @@ define([
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
-          Authorization: window.App.authorizationToken
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }), function (response) {
@@ -98,13 +98,19 @@ define([
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
-          Authorization: window.App.authorizationToken
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }), function (response) {
         var p = response[0];
 
-        self.queryNode.innerHTML = '<b>' + p.pathway_id + ' | ' + p.pathway_name + '</b>';
+        // Clear and build content safely with DOM construction
+        domConstruct.empty(self.queryNode);
+
+        // Create bold element with pathway info
+        var bold = domConstruct.create('b', {
+          textContent: p.pathway_id + ' | ' + p.pathway_name
+        }, self.queryNode, 'last');
       });
     },
 

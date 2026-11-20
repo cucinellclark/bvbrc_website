@@ -5,7 +5,7 @@ define([
   '../util/PathJoin', './SelectionToGroup', './GenomeFeatureSummary', './DataItemFormatter',
   './ExternalItemFormatter', './DownloadTooltipDialog', 'dijit/form/TextBox', 'dijit/form/Form', './Confirmation',
   './InputList', 'dijit/form/SimpleTextarea', 'dijit/form/DateTextBox', './MetaEditor',
-  '../DataAPI', './PermissionEditor', './ServicesTooltipDialog', 'dijit/popup'
+  '../DataAPI', './PermissionEditor', './ServicesTooltipDialog', 'dijit/popup', '../auth/authHeaders'
 ], function (
   declare, lang, on, xhr, Topic,
   domClass, domQuery, domStyle, Template, domConstruct,
@@ -13,8 +13,8 @@ define([
   PathJoin, SelectionToGroup, GenomeFeatureSummary, DataItemFormatter,
   ExternalItemFormatter, DownloadTooltipDialog, TextBox, Form, Confirmation,
   InputList, TextArea, DateTextBox, MetaEditor,
-  DataAPI, PermissionEditor, ServicesTooltipDialog, popup
-) {
+  DataAPI, PermissionEditor, ServicesTooltipDialog, popup,
+  authHeader) {
 
   return declare([WidgetBase, Templated, _WidgetsInTemplateMixin], {
     baseClass: 'GenomeOverview',
@@ -72,12 +72,30 @@ define([
       this.createExternalLinks(genome);
 
       // context sensitive widget update
-      const sumWidgets = (this.context === 'bacteria') ? this.bacteriSummaryWidgets : this.virusSummaryWidgets
+      // Check if it's a phage - if so, include protein features and specialty genes widgets
+      var isPhage = genome && genome.genome_name &&
+                    genome.genome_name.toLowerCase().includes('phage');
+      var sumWidgets;
+      if (this.context === 'bacteria') {
+        sumWidgets = this.bacteriSummaryWidgets;
+      } else if (this.context === 'virus' && isPhage) {
+        // For phages, include all widgets like bacteria
+        sumWidgets = this.bacteriSummaryWidgets;
+      } else {
+        sumWidgets = this.virusSummaryWidgets;
+      }
+
       sumWidgets.forEach(function (w) {
         if (this[w]) {
           this[w].set('query', 'eq(genome_id,' + this.genome.genome_id + ')');
         }
       }, this);
+
+      // Update section visibility for phages
+      if (this.context === 'virus' && isPhage) {
+        domClass.remove(this.pfSummaryWidget.domNode.parentNode, 'hidden');
+        domClass.remove(this.spgSummaryWidget.domNode.parentNode, 'hidden');
+      }
 
       // display/hide download button per public status
       if (genome['public']) {
@@ -122,7 +140,7 @@ define([
                 headers: {
                   accept: 'application/json',
                   'X-Requested-With': null,
-                  Authorization: (window.App.authorizationToken || '')
+                  Authorization: authHeader()
                 },
                 handleAs: 'json'
               }).then(lang.hitch(this, function (genome) {
@@ -238,7 +256,7 @@ define([
         headers: {
           accept: 'application/json',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }).then(lang.hitch(this, function (genome) {

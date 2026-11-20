@@ -40,6 +40,69 @@
   background-color: #0056b3;
 }
 
+/* Inverted state for when overlapping footer */
+.ChatButton.inverted {
+  background-color: white;
+  color: var(--blue);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.3), 0 0 0 2px var(--blue);
+  background-image: url('/patric/images/chat-lines-blue.svg');
+}
+
+.ChatButton.inverted:hover {
+  background-color: #f8f9fa;
+  color: #0056b3;
+  transform: scale(1.1);
+}
+
+/* Chat Button Hide Text */
+.chat-button-hide-text {
+  position: absolute;
+  top: -25px;
+  left: -35px;
+  width: 30px;
+  height: 20px;
+  background-color: #ffffff;
+  color: #374151;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: none;
+  z-index: 10000;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  padding-left: 10px;
+  padding-top: 5px;
+
+  /* Transition effects */
+  transition: all 0.2s ease-in-out;
+
+  /* Prevent text selection */
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+
+  /* Typography */
+  font-family: inherit;
+  line-height: 1.4;
+}
+
+.chat-button-hide-text:hover {
+  background-color: #f3f4f6;
+  border-color: #9ca3af;
+  color: #1f2937;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.chat-button-hide-text:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  background-color: #e5e7eb;
+}
+
 /* Chat Button Elements */
 .ChatButton .dijitButtonNode {
   width: 100%;
@@ -208,6 +271,39 @@
   display: block;
 }
 
+/* Floating window: chat list as an overlay when the window is narrow
+   (CopilotFloatingWindow._updateNarrowMode, below 700 px). The sidebar's
+   node lives in .copilotSidebarOverlay whenever it is not in the layout. */
+.copilotSidebarOverlay {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 260px;
+  max-width: 85%;
+  z-index: 30;
+  background-color: #ffffff;
+  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+
+.copilotSidebarBackdrop {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 29;
+  background-color: rgba(0, 0, 0, 0.15);
+}
+
+.copilotSidebarOverlayOpen .copilotSidebarOverlay,
+.copilotSidebarOverlayOpen .copilotSidebarBackdrop {
+  display: block;
+}
+
 /* ========================================
    CHAT SESSION TITLE STYLES
    ======================================== */
@@ -232,14 +328,102 @@
   font-weight: bold;
 }
 
+/* Edit Title Button */
+.chat-session-edit-title-btn {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 4px 6px;
+  margin-left: 8px;
+  flex-shrink: 0;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.chat-session-edit-title-btn:hover {
+  color: #374151;
+  border-color: #d1d5db;
+}
+
 /* ========================================
    CONTAINER STYLES
    ======================================== */
 
+/* Panel Container -- uses flex so PlanTracker takes natural height
+   and result-container fills the remaining space */
+.copilot-panel-container {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;        /* anchors .copilot-jump-bottom */
+}
+
+/* Jump to latest message: a round arrow while there is content below the
+   view; a labelled pill ("New response") once a response finished off-screen */
+.copilot-jump-bottom {
+    display: none;
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    align-items: center;
+    justify-content: center;   /* the arrow alone sat left of center */
+    gap: 6px;
+    box-sizing: border-box;
+    height: 32px;
+    width: 32px;               /* a circle while it is only the arrow */
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+.copilot-jump-bottom.visible {
+    display: inline-flex;
+}
+.copilot-jump-bottom:hover {
+    background: #f1f5f9;
+}
+.copilot-jump-bottom:focus-visible {
+    outline: 2px solid #0284c7;
+    outline-offset: 2px;
+}
+.copilot-jump-bottom-arrow {
+    display: block;            /* an SVG, centered by geometry, not a font glyph */
+    width: 16px;
+    height: 16px;
+    flex: 0 0 auto;
+}
+.copilot-jump-bottom-label {
+    display: none;
+    font-weight: 600;
+}
+.copilot-jump-bottom.has-new {
+    background: #0b5cab;
+    border-color: #0b5cab;
+    color: #ffffff;
+    width: auto;
+    padding: 0 14px;
+}
+.copilot-jump-bottom.has-new:hover {
+    background: #094c8f;
+}
+.copilot-jump-bottom.has-new .copilot-jump-bottom-label {
+    display: inline;
+}
+
 /* Main Result Container */
 .copilot-result-container {
     width: 100%;
-    height: 100%;
+    flex: 1 1 0;
+    min-height: 0;             /* Allow flex child to shrink */
     overflow-y: auto;          /* Vertical scroll only */
     overflow-x: hidden;        /* Prevent horizontal scroll */
     padding: 10px;
@@ -251,6 +435,55 @@
     word-wrap: break-word;     /* Force word breaks if needed */
   }
 
+.copilot-file-card {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background-color: #ffffff;
+}
+
+.copilot-file-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.copilot-file-name {
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copilot-file-meta {
+  font-size: 12px;
+  color: #4b5563;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.copilot-file-badge-error {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  white-space: nowrap;
+}
+
+.copilot-file-workspace-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #1d4ed8;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
 /* State Containers */
 .copilot-empty-state {
   color: #666;
@@ -258,9 +491,46 @@
   text-align: center;
 }
 
-.copilot-error {
-  color: red;
-  padding: 10px;
+.copilot-error-container {
+  background-color: #fff5f5;
+  border: 1px solid #feb2b2;
+  border-radius: 6px;
+  padding: 16px;
+  margin: 20px;
+  max-width: 600px;
+}
+
+.copilot-error-message {
+  color: #c53030;
+  font-size: 14px;
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.copilot-error-details {
+  color: #718096;
+  font-size: 12px;
+  margin-bottom: 12px;
+  font-family: monospace;
+}
+
+.copilot-error-reload-button {
+  background-color: #4299e1;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 8px 16px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.copilot-error-reload-button:hover {
+  background-color: #3182ce;
+}
+
+.copilot-error-reload-button:active {
+  background-color: #2c5282;
 }
 
 /* ========================================
@@ -303,6 +573,30 @@
   overflow-x: auto;
 }
 
+/* Hide scrollbars in markdown content while keeping scroll functionality */
+.markdown-content,
+.markdown-content * {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+
+.markdown-content::-webkit-scrollbar,
+.markdown-content *::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, Opera */
+}
+
+/* Hide scrollbars for pre and table elements inside messages */
+.message pre,
+.message table {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+
+.message pre::-webkit-scrollbar,
+.message table::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, Opera */
+}
+
 .message p {
   margin: 0 0 10px 0;
 }
@@ -311,17 +605,206 @@
   margin-bottom: 0;
 }
 
+/* Markdown heading spacing - add more space before headings */
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  margin-top: 24px;
+  margin-bottom: 12px;
+}
+
+.markdown-content h1:first-child,
+.markdown-content h2:first-child,
+.markdown-content h3:first-child,
+.markdown-content h4:first-child,
+.markdown-content h5:first-child,
+.markdown-content h6:first-child {
+  margin-top: 0;
+}
+
+/* Add spacing around code blocks and pre blocks */
+.markdown-content pre {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+.markdown-content pre:first-child {
+  margin-top: 0;
+}
+
+.markdown-content pre:last-child {
+  margin-bottom: 0;
+}
+
+/* Add spacing around block-level code elements (not inline code) */
+.markdown-content code {
+  display: inline;
+}
+
+.markdown-content pre code {
+  display: block;
+}
+
+/* Add spacing around blockquotes */
+.markdown-content blockquote {
+  margin-top: 16px;
+  margin-bottom: 16px;
+  padding-left: 16px;
+  border-left: 4px solid #ddd;
+}
+
+.markdown-content blockquote:first-child {
+  margin-top: 0;
+}
+
+.markdown-content blockquote:last-child {
+  margin-bottom: 0;
+}
+
+/* Add spacing around tables */
+.markdown-content table {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+.markdown-content table:first-child {
+  margin-top: 0;
+}
+
+.markdown-content table:last-child {
+  margin-bottom: 0;
+}
+
+/* Markdown lists - display in single column */
+.markdown-content ul,
+.markdown-content ol {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+/* List items */
+.markdown-content ul li,
+.markdown-content ol li {
+  word-break: break-word;
+  margin-bottom: 4px;
+}
+
+.markdown-content ol {
+  list-style: decimal;
+}
+
+/* Allow nested lists to display normally (single column) */
+.markdown-content ul ul,
+.markdown-content ol ol,
+.markdown-content ul ol,
+.markdown-content ol ul {
+  margin-top: 4px;
+  margin-bottom: 4px;
+  padding-left: 20px;
+}
+
+.markdown-content ul ul li,
+.markdown-content ol ol li {
+  padding-left: 20px;
+}
+
+/* Responsive adjustments for markdown lists */
+@media (min-width: 1200px) {
+  .markdown-content ul,
+  .markdown-content ol {
+    /* Lists display in single column at all screen sizes */
+  }
+}
+
 /* Message Type Variants */
 .message.user {
-  background-color: #e6f3ff;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   margin-left: auto;
+  margin-right: 0;
   float: right;
   clear: both;
+  padding: 0;
+  border-radius: 0;
+  max-width: 60%;
+  width: fit-content;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.message.user .user-message-bubble {
+  background-color: #e6f3ff;
   padding: 10px;
   border-radius: 5px;
-  max-width: 60%;
-  display: inline-block;
+  max-width: 100%;
+  width: fit-content;
+  box-sizing: border-box;
+}
+
+.message.user .user-plain-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message.user_clarification {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  margin-left: auto;
+  margin-right: 0;
+  float: right;
+  clear: both;
+  padding: 0;
+  border-radius: 0;
+  max-width: 68%;
+  width: fit-content;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   margin-top: 10px;
+  margin-bottom: 0;
+}
+
+.message.user_clarification .user-message-bubble {
+  background-color: #eefaf4;
+  border: 1px solid #b8e7c9;
+  padding: 10px 12px;
+  border-radius: 8px;
+  max-width: 100%;
+  width: fit-content;
+  box-sizing: border-box;
+}
+
+.message.user_clarification .markdown-content {
+  color: #114b2f;
+}
+
+.message.user_clarification .markdown-content > p:first-child {
+  margin-top: 0;
+  font-weight: 600;
+}
+
+.message.user_clarification .markdown-content ul,
+.message.user_clarification .markdown-content ol {
+  margin-top: 6px;
+  margin-bottom: 2px;
+}
+
+/* User message action buttons — below the bubble, right-aligned */
+.user-message-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 2px;
 }
 
 .message.assistant {
@@ -337,6 +820,165 @@
   display: inline-block;
   margin-top: 10px;
 }
+
+/* Override max-width for workspace listing messages to make them wider */
+.message.assistant.workspace-listing-message {
+  max-width: 98%;
+  width: 98%;
+}
+
+/* Workspace explorer container - make it full width and compact height */
+.workspace-explorer-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 400px;
+}
+
+/* Ensure the workspace grid inside uses full width */
+.workspace-explorer-container .WorkspaceExplorerView,
+.workspace-explorer-container .dgrid {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+/* ==========================================================================
+   Unified Chat Card System
+   Base card class with type-specific modifiers.
+   Replaces legacy .workspace-summary-card / .copilot-service-card patterns.
+   ========================================================================== */
+
+.chat-card {
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  background-color: #f8fbff;
+  padding: 10px 12px;
+  display: inline-block;
+  min-width: 260px;
+}
+
+.chat-card-header {
+  font-weight: 600;
+  color: #1e3a8a;
+  margin: 0 0 4px 0;
+}
+
+.chat-card-detail {
+  font-size: 12px;
+  color: #334155;
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+
+.chat-card-btn {
+  display: block;
+  padding: 6px 12px;
+  border: 1px solid #60a5fa;
+  border-radius: 6px;
+  background-color: #dbeafe;
+  color: #1e3a8a;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  text-align: left;
+  margin-bottom: 6px;
+  text-decoration: none;
+}
+
+.chat-card-btn:hover {
+  background-color: #bfdbfe;
+}
+
+.chat-card-link {
+  display: block;
+  color: #1e3a8a;
+  text-decoration: none;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.chat-card-link:hover {
+  text-decoration: underline;
+}
+
+/* .chat-card--workflow and .chat-card--workflow-error removed — workflow cards deleted */
+
+/* File metadata card - extends workspace-summary-card layout */
+.file-metadata-download {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+  margin-bottom: 6px;
+}
+
+.file-metadata-download a {
+  color: inherit;
+  font-size: inherit;
+}
+
+.file-preview-container {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.file-preview-toggle-button {
+  margin-top: 0;
+}
+
+.file-preview-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 8px;
+}
+
+.file-preview-content {
+  background-color: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  padding: 12px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.file-preview-loading,
+.file-preview-error {
+  font-size: 13px;
+  color: #6b7280;
+  font-style: italic;
+  padding: 8px;
+}
+
+.file-preview-error {
+  color: #dc2626;
+}
+
+.message.status {
+  background-color: transparent;
+  border: 0;
+  margin-right: auto;
+  float: left;
+  clear: both;
+  margin-bottom: 10px;
+  padding: 0;
+  border-radius: 5px;
+  max-width: 90%;
+  display: inline-block;
+  margin-top: 10px;
+}
+
+/* Status message styling: see the Progress view block at the end */
 
 .message.system {
   background-color: transparent;
@@ -456,6 +1098,33 @@
 }
 
 .message-action-button.copy-button:hover {
+  background-color: #e0f2fe;
+  border-color: #0284c7;
+  color: #0c4a6e;
+}
+
+.message-action-button.retry-button {
+  height: 25px;
+  width: 25px;
+  padding: 0;
+  position: relative;
+  background-color: transparent;
+  background-image: none;
+}
+
+.message-action-button.retry-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("/public/icon_source/repeat.svg");
+  background-size: 13px 13px;
+  background-repeat: no-repeat;
+  background-position: center;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.message-action-button.retry-button:hover {
   background-color: #e0f2fe;
   border-color: #0284c7;
   color: #0c4a6e;
@@ -598,6 +1267,26 @@
   background-color: #f8f8f8;
 }
 
+.copilotChatModelButton,
+.copilotChatRagButton {
+  opacity: 0.8;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  height: 20px;
+  cursor: pointer;
+  text-align: center;
+  line-height: 20px;
+  background-color: #f8f8f8;
+  border: 1px solid #d1d5db;
+  border-radius: 3px;
+  padding: 0 6px;
+  margin-left: 6px;
+  min-width: 46px;
+}
+
 .copilotChatMinimizeButton {
   font-weight: bold;
   padding-bottom: 2px;
@@ -624,10 +1313,17 @@
 
 .copilotChatMinimizeButton:hover,
 .copilotChatInfoButton:hover,
-.copilotChatOptionsButton:hover {
+.copilotChatOptionsButton:hover,
+.copilotChatModelButton:hover,
+.copilotChatRagButton:hover {
   opacity: 1;
   transform: scale(1.1);
   background-color: #f0f0f0 !important;
+}
+
+.copilotChatModelButton.active,
+.copilotChatRagButton.active {
+  color: #2a7aeb;
 }
 
 /* Developer Options Button */
@@ -782,6 +1478,309 @@
     background-color: rgba(33, 150, 243, 0.2) !important;
 }
 
+.imageUploadDiv {
+    width: 65px;
+    height: 40px;
+    margin-top: 6px;
+    padding: 4px;
+    background-color: #f5f5f5;
+    border-radius: 5px;
+    border: 1px solid #ccc;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 500;
+    color: #374151;
+    text-align: center;
+    line-height: 1.2;
+}
+
+.imageUploadDiv:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+/* Attach button + drop-up menu */
+.copilotInputWrapper {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: stretch;
+    width: 100%;
+    height: 100%;
+    padding: 4px 0 0 0;
+    border: 0;
+    overflow: visible;
+    box-sizing: border-box;
+}
+
+.copilotComposer {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    /* Fill a narrow chat column; a centred 800 px bar on a wide one. */
+    max-width: 800px;
+    margin: 0 auto;
+    box-sizing: border-box;
+    background: #ffffff;
+    border: 1.5px solid #c0c4cb;
+    border-radius: 24px;
+    padding: 6px 8px 6px 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.copilotComposer:focus-within {
+    border-color: #9ca3af;
+    box-shadow: 0 0 0 1px #9ca3af;
+}
+
+.copilotComposerRow {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    width: 100%;
+}
+
+/* Narrow composer (CopilotInput.COMPOSER_STACK_BELOW): the text box gets a
+   full-width first row; 📎 on the left and Plan/Execute + send on the right
+   below it. */
+.copilotComposer--stacked .copilotComposerRow {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+}
+
+.copilotComposer--stacked .copilotTextAreaWrapper {
+    order: -1;
+    flex: 1 1 100%;
+}
+
+.copilotComposer--stacked .copilotModeToggle {
+    margin-left: auto;
+}
+
+.copilotAttachButtonContainer {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-right: 0;
+    flex-shrink: 0;
+}
+
+.copilotAttachButton {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #64748b;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.copilotAttachButton:hover {
+    background: #f1f5f9;
+    color: #1e40af;
+}
+
+.copilotAttachButton:disabled,
+.copilotAttachButton.isCapturing {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+/* Execution Mode Toggle (Plan | Execute) */
+.copilotModeToggle {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    align-self: center;
+    margin: 0 4px 0 2px;
+    padding: 2px;
+    border: 1px solid #d1d5db;
+    border-radius: 999px;
+    background: #f3f4f6;
+    gap: 2px;
+}
+
+.copilotModeOption {
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #6b7280;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 6px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.copilotModeOption:hover {
+    color: #111827;
+}
+
+.copilotModeOption--active.copilotModeOption--plan {
+    background: #ffffff;
+    color: #1e40af;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.copilotModeOption--active.copilotModeOption--execute {
+    background: #d97706;
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.copilotModeToggle[data-mode="execute"] {
+    border-color: #f59e0b;
+    background: #fef3c7;
+}
+
+/* Execute mode: the whole composer picks up the amber accent so the
+   state is visible even when the toggle is not in view. */
+.copilotComposer.copilotComposer--execute {
+    border-color: #f59e0b;
+    box-shadow: 0 2px 8px rgba(217, 119, 6, 0.18);
+}
+
+.copilotComposer.copilotComposer--execute:focus-within {
+    border-color: #d97706;
+    box-shadow: 0 0 0 1px #d97706;
+}
+
+.copilotAttachMenu {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 0;
+    min-width: 200px;
+    padding: 4px 0;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+    z-index: 200;
+}
+
+.copilotAttachMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: #334155;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.copilotAttachMenuItem:hover {
+    background: #eff6ff;
+    color: #1e40af;
+}
+
+.copilotAttachMenuItem .fa {
+    width: 16px;
+    color: #64748b;
+}
+
+.copilotAttachmentChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid #c7d4e8;
+    border-radius: 4px;
+    background: #eef2f9;
+    overflow: hidden;
+    max-width: 100%;
+    padding-left: 4px;
+}
+
+.copilotAttachmentChipThumb {
+    width: 24px;
+    height: 24px;
+    object-fit: cover;
+    border-radius: 3px;
+    flex-shrink: 0;
+}
+
+.copilotAttachmentChipIcon {
+    color: #5b7aa7;
+    font-size: 12px;
+    margin-left: 4px;
+}
+
+.copilotAttachmentChipName {
+    font-size: 12px;
+    font-weight: 600;
+    color: #1e3a5f;
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.imageAttachmentIndicator {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    margin-right: 10px;
+    padding: 0 6px 0 8px;
+    border: 1px solid #d1d5db;
+    border-radius: 999px;
+    background-color: #f3f4f6;
+    max-width: 240px;
+}
+
+.imageAttachmentLabel {
+    font-size: 11px;
+    color: #374151;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.imageAttachmentRemove {
+    border: 0;
+    background: transparent;
+    color: #6b7280;
+    font-size: 16px;
+    line-height: 1;
+    margin-left: 6px;
+    cursor: pointer;
+    padding: 0 2px;
+}
+
+.imageAttachmentRemove:hover {
+    color: #111827;
+}
+
+/* Message attachment chips */
+
+.message-attachments {
+    margin-top: 6px;
+}
+
+.message-attachment-chip {
+    display: inline-block;
+    border: 1px solid #d1d5db;
+    border-radius: 999px;
+    background-color: #f3f4f6;
+    color: #374151;
+    font-size: 11px;
+    padding: 3px 8px;
+}
+
 /* ========================================
    SYSTEM DIALOG STYLES
    ======================================== */
@@ -898,27 +1897,219 @@
   flex: 0 0 auto;
 }
 
-/* Scroll Card Delete Button */
-.scrollCardDelete {
-  opacity: 0.7;
+/* Scroll Card Action Buttons Container */
+.scrollCardActions {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  cursor: pointer;
-  width: 30px;
-  height: 25px;
-  border-radius: 3px;
-  background-color: transparent;
-  color: #808080;
-  background-image: url("/public/icon_source/trash.svg");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 15px 15px;
+  gap: 2px;
   position: absolute;
   top: 3px;
   right: 3px;
+}
+
+/* Scroll Card Cog (settings) Button & Menu */
+.scrollCardCogContainer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Running chip — compact pill shown in the date row while a session
+   has an in-flight turn.  Hidden by default; shown via JS. */
+.scrollCardRunningChip {
+  display: none;
+  padding: 1px 8px;
+  border-radius: 9999px;
+  background: #3b82f6;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;          /* display-only — don't steal card click */
+  flex-shrink: 0;
+}
+
+/* Rating stars inside the cog dropdown menu */
+.scrollCardCogMenuItem--rate {
+  cursor: default;               /* row itself isn't a button */
+}
+
+.scrollCardRateStars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 4px;
+}
+
+.scrollCardRateStar {
+  cursor: pointer;
+  font-size: 14px;
+  color: #ccc;
+  transition: color 0.15s ease;
+  user-select: none;
+  line-height: 1;
+}
+
+.scrollCardCogButton {
+  width: 25px;
+  height: 25px;
   padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.scrollCardCogButton:hover {
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.scrollCardCogMenu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 150px;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+  z-index: 200;
+}
+
+.scrollCardCogMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.scrollCardCogMenuItem:hover {
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.scrollCardCogMenuItem .fa {
+  width: 14px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.scrollCardCogMenuItem--danger:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.scrollCardCogMenuItem--danger:hover .fa {
+  color: #dc2626;
+}
+
+/* ========== Session Jobs Panel ========== */
+.session-jobs-panel-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.session-jobs-panel {
+  background: #fff;
+  width: min(640px, 90vw);
+  max-height: 70vh;
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.session-jobs-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f9fafb;
+}
+
+.session-jobs-panel-close {
+  padding: 2px 8px;
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  color: #6b7280;
+  line-height: 1;
+}
+
+.session-jobs-panel-close:hover {
+  color: #111827;
+}
+
+.session-jobs-panel-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.session-jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.session-jobs-table th {
+  text-align: left;
+  padding: 8px 12px;
+  font-weight: 600;
+  color: #6b7280;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fafafa;
+}
+
+.session-jobs-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #f3f4f6;
+  color: #374151;
+}
+
+.session-jobs-table tr:hover td {
+  background: #f9fafb;
+}
+
+.session-jobs-output-link {
+  color: #2563eb;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.session-jobs-output-link:hover {
+  text-decoration: underline;
 }
 
 /* Scroll Card Title */
@@ -934,3 +2125,1386 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
+
+/* Inline rename from the cog menu's Edit Title */
+.scrollCardTitleInput {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    padding: 2px 4px;
+    border: 1px solid #0284c7;
+    border-radius: 4px;
+}
+
+/* ========================================
+   ERROR TOOLTIP STYLES
+   ======================================== */
+
+/* Error Tooltip */
+.copilot-error-tooltip {
+  position: fixed;
+  background-color: #fff;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  padding: 12px 16px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  z-index: 10000;
+  max-width: 300px;
+  font-size: 14px;
+  color: #333;
+  pointer-events: auto;
+  word-wrap: break-word;
+  line-height: 1.4;
+}
+
+/* Item Icon */
+
+.workspace-icon-folder {
+  background-color: #fef3c7;
+  color: #d97706;
+}
+
+.workspace-icon-folder::before {
+  content: "📁";
+}
+
+.workspace-icon-file {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
+.workspace-icon-file::before {
+  content: "📄";
+}
+
+/* ========================================
+   DIRECT FORM MODAL (single-step bypass)
+   ======================================== */
+.copilot-direct-form-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+.copilot-direct-form-modal-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2937;
+}
+.copilot-direct-form-modal-content {
+  padding: 0;
+  overflow-y: auto;
+  max-height: calc(88vh - 140px);
+}
+.copilot-direct-form-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+
+/* Workspace path chips in markdown messages */
+.workspace-path-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: #eef2f9;
+  border: 1px solid #cdd6e4;
+  vertical-align: baseline;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  line-height: 1.4;
+}
+
+a.workspace-path-chip:hover {
+  background: #dce4f2;
+  border-color: #9bb0cf;
+  text-decoration: none;
+}
+
+.workspace-path-chip-icon {
+  color: #6a89ad;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.workspace-path-chip-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: #1e3a5f;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Toolbar row beneath textarea: add-workspace button + path chips */
+.copilotInputPathToolbar {
+  width: 100%;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* Textarea wrapper for positioning inline icon */
+.copilotTextAreaWrapper {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.copilotComposer .copilotComposerTextarea,
+.copilotComposer textarea.dijitTextArea,
+.copilotComposer .dijitTextBox {
+  width: 100% !important;
+  min-height: 24px !important;
+  max-height: 160px;
+  margin: 0;
+  padding: 8px 6px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  resize: none;
+  overflow-y: hidden;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #111827;
+  box-sizing: border-box;
+}
+
+.copilotComposer .copilotComposerTextarea:focus,
+.copilotComposer textarea.dijitTextArea:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.claro .copilotComposer .copilotSendButton.dijitButton,
+.copilotComposer .copilotSendButton.dijitButton {
+  margin: 0 2px 2px 2px !important;
+  flex-shrink: 0;
+}
+
+.claro .copilotComposer .copilotSendButton .dijitButtonNode,
+.copilotComposer .copilotSendButton .dijitButtonNode {
+  border: none !important;
+  background: #2563eb !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border-radius: 50% !important;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 !important;
+  box-shadow: none !important;
+  line-height: 1;
+}
+
+.claro .copilotComposer .copilotSendButton .dijitButtonContents,
+.copilotComposer .copilotSendButton .dijitButtonContents,
+.claro .copilotComposer .copilotSendButton .dijitButtonText,
+.copilotComposer .copilotSendButton .dijitButtonText {
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: #ffffff !important;
+}
+
+.copilotComposer .copilotSendButton .fa {
+  font-size: 14px;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.claro .copilotComposer .copilotSendButton.dijitButtonHover .dijitButtonNode,
+.copilotComposer .copilotSendButton.dijitButtonHover .dijitButtonNode {
+  background: #1d4ed8 !important;
+}
+
+.claro .copilotComposer .copilotSendButton.dijitButtonDisabled .dijitButtonNode,
+.copilotComposer .copilotSendButton.dijitButtonDisabled .dijitButtonNode {
+  background: #cbd5e1 !important;
+  color: #ffffff !important;
+}
+
+/* Stop Generation Button */
+.claro .copilotComposer .copilotStopButton.dijitButton,
+.copilotComposer .copilotStopButton.dijitButton {
+  margin: 0 2px 2px 0 !important;
+  flex-shrink: 0;
+}
+
+.claro .copilotComposer .copilotStopButton .dijitButtonNode,
+.copilotComposer .copilotStopButton .dijitButtonNode {
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #dc2626 !important;
+  border-radius: 16px !important;
+  padding: 5px 12px !important;
+  box-shadow: none !important;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.claro .copilotComposer .copilotStopButton .dijitButtonNode:hover,
+.copilotComposer .copilotStopButton .dijitButtonNode:hover {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+}
+
+.claro .copilotComposer .copilotStopButton .fa,
+.copilotComposer .copilotStopButton .fa {
+  font-size: 10px;
+  margin-right: 3px;
+}
+
+.copilotComposer .workspacePathTokenEditor {
+  padding: 4px 8px 2px 10px;
+  margin-top: 0;
+}
+
+.copilotAddWorkspacePathButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #cdd6e4;
+  border-radius: 4px;
+  background: #f8fafb;
+  color: #475569;
+  font-size: 11.5px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.copilotAddWorkspacePathButton:hover {
+  background: #e9eef6;
+  border-color: #9bb0cf;
+  color: #1e3a5f;
+}
+
+.copilotAddWorkspacePathButton .fa {
+  font-size: 12px;
+}
+
+/* Workspace path token editor — sits inline in the path toolbar */
+.workspacePathTokenEditor {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-x: auto;
+  margin-top: 4px;
+}
+
+.workspacePathTokenEditorTitle {
+  display: none;
+}
+
+.workspacePathTokenEditorList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.workspacePathEditorToken {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #c7d4e8;
+  border-radius: 4px;
+  background: #eef2f9;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.workspacePathEditorTokenFocus {
+  border: 0;
+  background: transparent;
+  color: #1e3a5f;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 340px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.workspacePathEditorTokenFocus:hover {
+  background: #dce4f2;
+}
+
+.workspacePathEditorTokenRemove {
+  border: 0;
+  border-left: 1px solid #d4dde8;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 3px 6px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.workspacePathEditorTokenRemove:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* ============================================================
+   Planning Agent — Plan Card
+   ============================================================ */
+
+.plan-card-container {
+  margin-top: 8px;
+}
+
+.plan-card {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 12px;
+  background: #f9fafb;
+  max-width: 500px;
+}
+
+.plan-card-title-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.plan-card-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: #1f2937;
+}
+
+.plan-card-status {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+
+.plan-card-status-draft {
+  background: #e5e7eb;
+  color: #4b5563;
+}
+
+.plan-card-status-approved,
+.plan-card-status-executing {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.plan-card-status-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.plan-card-status-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.plan-card-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.plan-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  flex-wrap: wrap;
+}
+
+.plan-step-pending {
+  opacity: 0.8;
+}
+
+.plan-step-running {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.plan-step-completed {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+
+.plan-step-failed {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.plan-step-skipped {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.plan-step-status-icon {
+  font-size: 14px;
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+}
+
+.plan-step-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: #374151;
+}
+
+.plan-step-number {
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.plan-step-description {
+  color: #1f2937;
+}
+
+.plan-step-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.plan-step-deps {
+  width: 100%;
+  font-size: 11px;
+  color: #9ca3af;
+  margin-left: 28px;
+  font-style: italic;
+}
+
+.plan-step-result {
+  width: 100%;
+  font-size: 12px;
+  color: #4b5563;
+  margin-left: 28px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: #f3f4f6;
+  border-radius: 4px;
+}
+
+.plan-step-error {
+  width: 100%;
+  font-size: 12px;
+  color: #991b1b;
+  margin-left: 28px;
+  margin-top: 4px;
+}
+
+.plan-step-fail-actions {
+  width: 100%;
+  margin-left: 28px;
+  margin-top: 4px;
+  display: flex;
+  gap: 6px;
+}
+
+.plan-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.plan-card-btn {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+  transition: background 0.15s;
+}
+
+.plan-card-btn:hover {
+  background: #f3f4f6;
+}
+
+.plan-card-btn-primary {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+
+.plan-card-btn-primary:hover {
+  background: #1d4ed8;
+}
+
+.plan-card-btn-secondary {
+  background: #fff;
+  color: #4b5563;
+}
+
+.plan-card-btn:disabled,
+.plan-card-btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.plan-card-btn-primary:disabled:hover,
+.plan-card-btn-primary[disabled]:hover {
+  background: #2563eb;
+}
+
+.plan-action-block-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin-top: 4px;
+}
+
+/* Execution Blocked Card (plan-mode refusal) */
+.execution-blocked-card-container {
+  margin-top: 8px;
+}
+
+.execution-blocked-card {
+  border: 1px solid #fde68a;
+  border-left: 4px solid #f59e0b;
+  background: #fffbeb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #1f2937;
+}
+
+.execution-blocked-header {
+  font-weight: 600;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.execution-blocked-header .fa {
+  margin-right: 4px;
+}
+
+.execution-blocked-body {
+  margin-bottom: 4px;
+}
+
+.execution-blocked-list {
+  margin: 0 0 8px 0;
+  padding-left: 18px;
+}
+
+.execution-blocked-list li {
+  margin: 2px 0;
+}
+
+.execution-blocked-tool {
+  font-weight: 600;
+  color: #78350f;
+}
+
+.execution-blocked-tool::after {
+  content: ':';
+}
+
+.execution-blocked-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.execution-blocked-run {
+  background: #d97706;
+  border-color: #d97706;
+}
+
+.execution-blocked-run:hover:not(:disabled) {
+  background: #b45309;
+}
+
+.execution-blocked-run:disabled {
+  opacity: 0.8;
+  cursor: default;
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+.execution-blocked-note {
+  font-size: 11px;
+  color: #78350f;
+}
+
+/* Execution question (Yes / No / Other) on the prepared-jobs card */
+.execution-question {
+  margin-top: 6px;
+}
+
+.execution-question-text {
+  font-weight: 600;
+  color: #78350f;
+  margin: 6px 0 4px 0;
+}
+
+.execution-question-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.execution-question-chip {
+  padding: 4px 12px;
+  border: 1px solid #d97706;
+  border-radius: 16px;
+  background: #fff;
+  color: #78350f;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.execution-question-chip:hover:not(:disabled) {
+  background: #fef3c7;
+}
+
+.execution-question-yes {
+  background: #d97706;
+  border-color: #d97706;
+  color: #fff;
+  font-weight: 600;
+}
+
+.execution-question-yes:hover:not(:disabled) {
+  background: #b45309;
+}
+
+.execution-question-other {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.execution-question-input {
+  flex: 1;
+}
+
+.execution-question-answered {
+  font-weight: 600;
+  color: #166534;
+  margin: 4px 0;
+}
+
+.execution-question .execution-blocked-note {
+  margin-top: 6px;
+}
+
+/* One-shot execute marker on a user message */
+.message-attachment-chip--execute {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.plan-card-btn-danger {
+  background: #fff;
+  color: #dc2626;
+  border-color: #fca5a5;
+}
+
+.plan-card-btn-danger:hover {
+  background: #fef2f2;
+  border-color: #dc2626;
+}
+
+.plan-card-btn-small {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+/* Edit & Resubmit */
+.plan-step-edit-resubmit-actions {
+  width: 100%;
+  margin-left: 28px;
+  margin-top: 4px;
+}
+
+.plan-card-btn-edit-resubmit {
+  color: #2563eb;
+  background: transparent;
+  border: 1px solid #93c5fd;
+}
+
+.plan-card-btn-edit-resubmit:hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+.plan-step-edit-resubmit-editor {
+  width: 100%;
+  margin-left: 28px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+.plan-step-edit-resubmit-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
+}
+
+.plan-step-edit-resubmit-textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.plan-step-edit-resubmit-textarea:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+}
+
+.plan-step-edit-resubmit-btns {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+/* Edit mode */
+.plan-step-editable {
+  cursor: grab;
+}
+
+.plan-step-drag-handle {
+  cursor: grab;
+  font-size: 16px;
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+
+.plan-step-edit-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.plan-step-agent-select {
+  padding: 2px 4px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  font-size: 11px;
+  background: #fff;
+}
+
+.plan-step-delete-btn {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+}
+
+.plan-step-delete-btn:hover {
+  color: #ef4444;
+}
+
+.plan-card-add-step {
+  margin-bottom: 10px;
+}
+
+/* ============================================================
+   Planning Agent — Clarification Chips
+   ============================================================ */
+
+.clarification-chips-container {
+  margin-top: 8px;
+}
+
+.clarification-container {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 12px;
+  background: #f9fafb;
+  max-width: 500px;
+}
+
+.clarification-header {
+  font-weight: 500;
+  font-size: 13px;
+  color: #374151;
+  margin-bottom: 12px;
+}
+
+.clarification-question-block {
+  margin-bottom: 12px;
+}
+
+.clarification-question-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: #1f2937;
+  margin-bottom: 6px;
+}
+
+.clarification-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.clarification-chip {
+  padding: 4px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 16px;
+  background: #fff;
+  color: #374151;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.clarification-chip:hover {
+  background: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.clarification-chip-selected {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+
+.clarification-chip-selected:hover {
+  background: #1d4ed8;
+}
+
+.clarification-text-input {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.clarification-text-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+}
+
+.clarification-button-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.clarification-submit-btn {
+  padding: 5px 16px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  background: #2563eb;
+  color: #fff;
+  border: 1px solid #2563eb;
+  transition: background 0.15s;
+}
+
+.clarification-submit-btn:hover {
+  background: #1d4ed8;
+}
+
+/* A required question with no answer when Submit Answers was pressed */
+.clarification-question-block.clarification-question-missing {
+    border-left: 3px solid #b91c1c;
+    padding-left: 8px;
+}
+.clarification-error {
+    margin-top: 6px;
+    color: #b91c1c;
+    font-size: 13px;
+}
+
+.clarification-summary {
+  padding: 8px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.clarification-summary-line {
+  margin-bottom: 4px;
+}
+
+.clarification-summary-q {
+  font-weight: 500;
+  color: #6b7280;
+}
+
+.clarification-summary-a {
+  color: #1f2937;
+  font-weight: 600;
+}
+
+/* ========================================
+   ANSWERED QUESTIONS (PLANNING CLARIFICATION)
+   ======================================== */
+
+.message.answered-questions {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin-left: auto;
+  margin-right: 0;
+  float: right;
+  clear: both;
+  max-width: 68%;
+  width: fit-content;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  position: relative;
+}
+
+.answered-questions-container {
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  max-width: 100%;
+}
+
+.answered-questions-header {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b7280;
+  margin-bottom: 8px;
+}
+
+.answered-questions-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.answered-questions-row + .answered-questions-row {
+  margin-top: 8px;
+}
+
+.answered-questions-q {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  margin-bottom: 4px;
+}
+
+.answered-questions-a {
+  font-size: 13px;
+  color: #111827;
+}
+
+/* Ensure the action buttons sit nicely below this card */
+.message.answered-questions .user-message-actions {
+  margin-top: 4px;
+}
+
+/* ============================================================
+   Plan Action Block — inline chat action block for plan approval
+   ============================================================ */
+
+.plan-action-block {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #f9fafb;
+  max-width: 500px;
+}
+
+.plan-action-block-completed {
+  font-size: 13px;
+  font-weight: 500;
+  color: #166534;
+}
+
+/* ============================================================
+   PlanTracker -- Sticky progress bar during plan execution
+   ============================================================ */
+
+.plan-tracker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: linear-gradient(135deg, #f0f4ff 0%, #e8eeff 100%);
+  border-bottom: 1px solid #c7d2fe;
+  font-size: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  flex-shrink: 0;
+}
+
+/* Left section: title + progress */
+.plan-tracker-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.plan-tracker-title {
+  font-weight: 600;
+  color: #1e3a5f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+
+.plan-tracker-progress {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #2563eb;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 8px;
+  min-width: 28px;
+}
+
+/* Center section: dots + step label */
+.plan-tracker-center {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.plan-tracker-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.plan-tracker-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  cursor: pointer;
+  transition: transform 0.15s;
+  border: 1.5px solid transparent;
+}
+
+.plan-tracker-dot:hover {
+  transform: scale(1.3);
+}
+
+.plan-tracker-dot-pending {
+  background: #d1d5db;
+  border-color: #9ca3af;
+}
+
+.plan-tracker-dot-running {
+  background: #3b82f6;
+  border-color: #2563eb;
+  animation: plan-tracker-pulse 1.2s ease-in-out infinite;
+}
+
+.plan-tracker-dot-completed {
+  background: #22c55e;
+  border-color: #16a34a;
+}
+
+.plan-tracker-dot-failed {
+  background: #ef4444;
+  border-color: #dc2626;
+}
+
+.plan-tracker-dot-skipped {
+  background: #9ca3af;
+  border-color: #6b7280;
+}
+
+@keyframes plan-tracker-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.plan-tracker-step-label {
+  font-size: 11px;
+  color: #4b5563;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 300px;
+}
+
+/* Right section: buttons */
+.plan-tracker-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.plan-tracker-btn {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #374151;
+  transition: background 0.15s;
+  white-space: nowrap;
+}
+
+.plan-tracker-btn:hover {
+  background: #f3f4f6;
+}
+
+.plan-tracker-btn-execute {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+
+.plan-tracker-btn-execute:hover {
+  background: #1d4ed8;
+}
+
+.plan-tracker-btn-review {
+  background: #0ea5e9;
+  color: #fff;
+  border-color: #0ea5e9;
+}
+
+.plan-tracker-btn-review:hover {
+  background: #0284c7;
+}
+
+.plan-tracker-btn-view {
+  background: transparent;
+  color: #2563eb;
+  border-color: transparent;
+  font-size: 11px;
+}
+
+.plan-tracker-btn-view:hover {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.plan-tracker-btn-exit {
+  background: transparent;
+  color: #9ca3af;
+  border: none;
+  font-size: 14px;
+  padding: 2px 4px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.plan-tracker-btn-exit:hover {
+  color: #ef4444;
+}
+
+.plan-tracker-status-text {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 6px;
+}
+
+.plan-tracker-status-running {
+  color: #2563eb;
+}
+
+.plan-tracker-status-done {
+  color: #16a34a;
+}
+
+/* ======================================================================
+   Full-Page Copilot Viewer  (/view/Copilot)
+   ====================================================================== */
+
+.CopilotFullPageViewer {
+  width: 100%;
+  height: 100%;
+  background: #fff;
+}
+
+/* Override default BorderContainer gutters inside the viewer */
+.CopilotFullPageViewer > .dijitBorderContainer {
+  padding: 0;
+}
+
+/* Sidebar left panel */
+.CopilotFullPageViewer > .dijitContentPane[widgetid*="dijit_layout_ContentPane"] {
+  border: 0;
+}
+
+/* Ensure the chat container fills its parent in the full-page view */
+.CopilotFullPageViewer .ChatSessionContainer {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Give the sidebar session list a subtle separator from the chat area */
+.CopilotFullPageViewer .optionsBottomSection {
+  border-top: 1px solid #e0e0e0;
+}
+
+/* Progress view (ProgressView.js): live status card and "What I did" */
+.message.status .status-content {
+  font-family: inherit;
+  font-size: 0.85rem;
+  color: #475569;
+  background: #f8fafc;
+  border-left: 3px solid #94a3b8;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 4px 0;
+  min-width: 260px;
+}
+.pv { line-height: 1.45; }
+.pv-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.pv-title { font-weight: 600; color: #334155; }
+.pv-clock { color: #64748b; font-variant-numeric: tabular-nums; }
+.pv-agent-line, .pv-agent { color: #64748b; font-size: 0.78rem; }
+.pv-agent-line { margin-bottom: 2px; }
+.pv-rows { display: flex; flex-direction: column; gap: 2px; }
+.pv-row, .pv-live { display: flex; align-items: baseline; gap: 6px; }
+.pv-row-icon { flex: 0 0 14px; text-align: center; }
+.pv-row-text { flex: 1 1 auto; min-width: 0; }
+.pv-row-time { flex: 0 0 auto; color: #94a3b8; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.pv-label { color: #334155; }
+.pv-row-done .pv-label, .pv-row-note .pv-label { color: #475569; }
+.pv-row-error .pv-label { color: #b91c1c; }
+.pv-row-thinking .pv-label { color: #64748b; font-style: italic; }
+.pv-result { color: #64748b; }
+.pv-detail { display: block; color: #94a3b8; font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-icon { display: inline-block; width: 14px; font-size: 0.8rem; }
+.pv-icon-done { color: #16a34a; }
+.pv-icon-error { color: #b91c1c; font-weight: 700; }
+.pv-icon-note, .pv-icon-thinking { color: #94a3b8; }
+.pv-spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #cbd5e1;
+  border-top-color: #475569;
+  border-radius: 50%;
+  animation: pv-spin 0.9s linear infinite;
+  vertical-align: middle;
+}
+@keyframes pv-spin { to { transform: rotate(360deg); } }
+.pv-collapsed-line { display: flex; align-items: baseline; gap: 6px; }
+.pv-collapsed-line .pv-live { flex: 1 1 auto; }
+.pv-chevron {
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 0.85rem;
+}
+.pv-count { color: #94a3b8; font-size: 0.75rem; white-space: nowrap; }
+.pv-bar { height: 3px; background: #e2e8f0; border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.pv-bar-fill { display: block; height: 100%; width: 35%; background: #94a3b8; border-radius: 2px; animation: pv-slide 1.4s ease-in-out infinite; }
+@keyframes pv-slide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+.progress-summary { margin-top: 6px; }
+.pv-summary { font-size: 0.8rem; color: #64748b; }
+.pv-summary-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 2px 0;
+  font: inherit;
+}
+.pv-summary-head:hover .pv-summary-title { text-decoration: underline; }
+.pv-summary .pv-rows { margin: 4px 0 2px 18px; }

@@ -2,13 +2,13 @@ define([
   'dojo/_base/declare', './TabViewerBase', 'dojo/on',
   'dojo/dom-class', 'dijit/layout/ContentPane', 'dojo/dom-construct',
   '../PageGrid', '../formatter', '../SpecialtyGeneGridContainer',
-  '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../DataItemFormatter', 'dgrid/Grid', 'dgrid/extensions/ColumnResizer'
+  '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../DataItemFormatter', 'dgrid/Grid', 'dgrid/extensions/ColumnResizer', '../../auth/authHeaders'
 ], function (
   declare, TabViewerBase, on,
   domClass, ContentPane, domConstruct,
   PageGrid, formatter, SpecialtyGeneGridContainer,
-  PathJoin, xhr, lang, DataItemFormatter, Grid, ColumnResizer
-) {
+  PathJoin, xhr, lang, DataItemFormatter, Grid, ColumnResizer,
+  authHeader) {
   return declare([TabViewerBase], {
     baseClass: 'SpecialtyGeneEvidence',
     disabled: false,
@@ -84,13 +84,14 @@ define([
         headers: {
           accept: 'application/json',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }).then(lang.hitch(this, function (feature) {
         // console.log("feature result ", feature);
         if (feature && feature.length == 0) {
-          this.totalCountNode.innerHTML = 'Specialty Genes > ' + this.source_id + '</a>';
+          // Build breadcrumb safely using DOM construction
+          this.totalCountNode.textContent = 'Specialty Genes > ' + this.source_id;
           var messagePane = new ContentPane({
             title: 'Result',
             region: 'top',
@@ -115,7 +116,7 @@ define([
           headers: {
             accept: 'application/json',
             'X-Requested-With': null,
-            Authorization: (window.App.authorizationToken || '')
+            Authorization: authHeader()
           },
           handleAs: 'json'
         }).then(lang.hitch(this, function (reference) {
@@ -129,7 +130,13 @@ define([
               content: '<p>No PATRIC curation data found</p>'
             });
             this.viewer.addChild(messagePane);
-            this.totalCountNode.innerHTML = 'Specialty Genes > <a title="View feature page" href="/view/Feature/' + feature_id + '" >' + this.source_id + '</a>';
+            // Build breadcrumb with link using safe DOM construction
+            this.totalCountNode.textContent = 'Specialty Genes > ';
+            domConstruct.create('a', {
+              title: 'View feature page',
+              href: '/view/Feature/' + feature_id,
+              textContent: this.source_id
+            }, this.totalCountNode);
             return;
           }
           var node = domConstruct.create('div', { style: 'width: 50%' }, this.viewer.containerNode);
@@ -140,7 +147,7 @@ define([
             headers: {
               accept: 'application/json',
               'X-Requested-With': null,
-              Authorization: (window.App.authorizationToken || '')
+              Authorization: authHeader()
             },
             handleAs: 'json'
           }).then(lang.hitch(this, function (homolog) {
@@ -170,12 +177,33 @@ define([
               headers: {
                 accept: 'application/json',
                 'X-Requested-With': null,
-                Authorization: (window.App.authorizationToken || '')
+                Authorization: authHeader()
               },
               handleAs: 'json'
             }).then(lang.hitch(this, function (evidence) {
               // console.log("evidence result ", evidence);
-              this.totalCountNode.innerHTML = spgenelink + ' > ' + vflink + ' > ' + patricVFlink + ' > ' + genelink;
+              // Build breadcrumb with multiple links using safe DOM construction
+              this.totalCountNode.textContent = '';
+              domConstruct.create('a', {
+                href: '/view/SpecialtyGeneList/?keyword(*)#view_tab=specialtyGenes&filter=false',
+                textContent: 'Specialty Genes'
+              }, this.totalCountNode);
+              domConstruct.place(document.createTextNode(' > '), this.totalCountNode);
+              domConstruct.create('a', {
+                href: '/view/SpecialtyGeneList/?keyword(*)#view_tab=specialtyGenes&filter=eq(property,%22Virulence%20Factor%22)',
+                textContent: 'Virulence Factors'
+              }, this.totalCountNode);
+              domConstruct.place(document.createTextNode(' > '), this.totalCountNode);
+              domConstruct.create('a', {
+                href: '/view/SpecialtyVFGeneList/?keyword(*)&eq(source,%22PATRIC_VF%22)#view_tab=specialtyVFGenes&filter=false',
+                textContent: 'PATRIC_VF'
+              }, this.totalCountNode);
+              domConstruct.place(document.createTextNode(' > '), this.totalCountNode);
+              domConstruct.create('a', {
+                title: 'View feature page',
+                href: '/view/Feature/' + feature_id,
+                textContent: this.source_id
+              }, this.totalCountNode);
               domConstruct.create('hr', { style: 'width: 100%' }, this.viewer.containerNode);
               domConstruct.create('div', {
                 style: 'margin-left: 10px',

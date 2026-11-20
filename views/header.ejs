@@ -1,8 +1,7 @@
 
 	<%
 	const load_css = [
-		"p3/resources/p3.css",
-		"heatmap/dist/hotmap.css"
+		"p3/resources/p3.css"
 	]
 	%>
 
@@ -387,12 +386,12 @@
 			keywords: "Asfarviridae, African swine fever, viral pathogens"
 		},
 		{
-			name: "Bunyavirales",
-			href: "/view/Taxonomy/1980410",
-			title: "Bunyavirales - Hantaviruses and Other Viral Pathogens",
-			description: "Investigate Bunyavirales, an order of viruses that includes pathogens like hantaviruses.",
+			name: "Bunyaviricetes",
+			href: "/view/Taxonomy/3151693",
+			title: "Bunyaviricetes - Hantaviruses and Other Viral Pathogens",
+			description: "Investigate Bunyaviricetes, an order of viruses that includes pathogens like hantaviruses.",
 			robots: "index,dontfollow",
-			keywords: "Bunyavirales, hantaviruses, viral pathogens"
+			keywords: "Bunyaviricetes, hantaviruses, viral pathogens"
 		},
 		{
 			name: "Caliciviridae",
@@ -535,7 +534,7 @@
 	var featuredVirus = [
 		{
 			name: "Bacteriophages",
-			href: "/view/GenomeList/?eq(genome_name,phage)",
+			href: "/view/GenomeList/?and(eq(genome_name,phage),eq(superkingdom,Viruses))",
 			title: "Bacteriophages - Viruses Infecting Bacteria",
 			description: "Explore bacteriophages, viruses that infect and replicate within bacteria.",
 			robots: "index,dontfollow",
@@ -759,6 +758,30 @@
 			description: "Perform molecular docking simulations.",
 			robots: "index,follow",
 			keywords: "molecular docking, docking simulations, bioinformatics tools"
+		},
+		{
+			name: "Protein Structure Prediction",
+			href: "/app/PredictStructure",
+			title: "Protein Structure Prediction - Predict 3D Protein Structures",
+			description: "Predict 3D protein structures with Boltz-2, OpenFold 3, Chai-1, AlphaFold 2, or ESMFold.",
+			robots: "index,follow",
+			keywords: "protein structure prediction, alphafold, boltz, esmfold, chai, openfold, bioinformatics"
+		},
+		{
+			name: "Protein Stability Prediction",
+			href: "/app/StabiliNNator",
+			title: "Protein Stability Prediction - Predict Stabilizing Mutations",
+			description: "Predict favorable proline substitutions and disulfide bond sites in a protein structure.",
+			robots: "index,follow",
+			keywords: "protein stability, proline, disulfide, stabilizing mutations, protein engineering, bioinformatics"
+		},
+		{
+			name: "Protein-Protein Interface Prediction",
+			href: "/app/PPI",
+			title: "Protein-Protein Interface Prediction - Predict Interacting Residues",
+			description: "Predict interacting residues between two sets of protein sequences.",
+			robots: "index,follow",
+			keywords: "protein-protein interaction, protein interface, interacting residues, bioinformatics"
 		},
 		{
 			name: "Taxonomic Classification",
@@ -999,6 +1022,6 @@
 	<link rel="icon" sizes="16x16 32x32" href="/favicon.ico"/>
 	<link href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@300;400&family=Roboto:wght@300;400;700&display=swap" rel="stylesheet"/>
 
-	<% if (!request.originalUrl || !request.originalUrl.includes('workspace')) { %>
-		<link rel="canonical" href="<%= request.originalUrl ? 'https://bv-brc.org' + request.originalUrl : 'https://bv-brc.org' %>"/>
+	<% if (!request.safeOriginalUrl || !request.safeOriginalUrl.includes('workspace')) { %>
+		<link rel="canonical" href="<%= request.safeOriginalUrl ? 'https://bv-brc.org' + request.safeOriginalUrl : 'https://bv-brc.org' %>"/>
 	<% } %>

@@ -1,6 +1,6 @@
 define([
   'dojo/_base/declare',
-  'dojo/topic', 'dojo/on', 'dojo/dom', 'dojo/dom-class', 'dojo/dom-attr', 'dojo/dom-construct', 'dojo/query',
+  'dojo/topic', 'dojo/on', 'dojo/dom', 'dojo/dom-class', 'dojo/dom-attr', 'dojo/dom-construct', 'dojo/dom-style', 'dojo/query',
   'dijit/registry', 'dojo/_base/lang',
   'dojo/_base/Deferred',
   'dojo/store/JsonRest', 'dojox/widget/Toaster',
@@ -8,11 +8,12 @@ define([
   'dojo/window', '../widget/Drawer', 'dijit/layout/ContentPane',
   '../jsonrpc', '../panels', '../WorkspaceManager', '../DataAPI', 'dojo/keys',
   'dijit/ConfirmDialog', '../util/PathJoin', 'dojo/request', '../widget/WorkspaceController',
-  'p3/widget/copilot/ChatButton'
+  'p3/widget/copilot/ChatButton', '../util/RecentFolders', '../util/FavoriteFolders', '../auth/authHeaders',
+  '../widget/ThrottleBanner', '../util/SavedSearchManager', '../util/savedSearchUrl'
 
 ], function (
   declare,
-  Topic, on, dom, domClass, domAttr, domConstruct, domQuery,
+  Topic, on, dom, domClass, domAttr, domConstruct, domStyle, domQuery,
   Registry, lang,
   Deferred,
   JsonRest, Toaster,
@@ -20,8 +21,8 @@ define([
   Router, Window,
   Drawer, ContentPane,
   RPC, Panels, WorkspaceManager, DataAPI, Keys,
-  ConfirmDialog, PathJoin, xhr, WorkspaceController, ChatButton
-) {
+  ConfirmDialog, PathJoin, xhr, WorkspaceController, ChatButton, RecentFolders, FavoriteFolders,
+  authHeader, ThrottleBanner, SavedSearchManager, savedSearchUrl) {
   return declare([App], {
     panels: Panels,
     activeWorkspace: null,
@@ -33,6 +34,13 @@ define([
     user: '',
     startup: function () {
       var _self = this;
+
+      // Listen for Data API throttling before anything can issue a query. A
+      // shed request otherwise renders as an empty grid, which the API's
+      // client contract calls the worst possible outcome -- the user reads
+      // zero rows as missing data rather than a busy server.
+      ThrottleBanner.start();
+
       this.checkLogin();
       if (window.App.alreadyLoggedIn) {
         this.refreshUser().then(function (u) {
@@ -53,7 +61,20 @@ define([
             backgroundColor: '#007bff',
             borderRadius: '50%'
           }).placeAt(document.body);
+          this.chatButton = chatButton;
+
+
         })
+      } else {
+        // Logged out: the button is shown too; a click asks the visitor to
+        // log in (ChatButton.onClick) instead of opening the chat.
+        this.chatButton = new ChatButton({
+          region: 'center',
+          width: '60px',
+          height: '60px',
+          backgroundColor: '#007bff',
+          borderRadius: '50%'
+        }).placeAt(document.body);
       }
 
       on(document, 'keydown', function (evt) {
@@ -81,11 +102,6 @@ define([
         var meta = domQuery("meta[name='Keywords']")[0];
         if (meta) {
           meta.content = 'BRC,' + (document.title).replace('::', ',');
-        }
-        if (window.gtag) {
-          // console.log("document title changed to", document.title);
-          var pagePath = window.location.pathname + window.location.hash;
-          gtag('config', window.App.gaID, { 'page_path': pagePath });
         }
       };
 
@@ -213,6 +229,7 @@ define([
         newState.set = 'path';
         newState.requireAuth = false;
         newState.pageTitle = 'Registration | BV-BRC';
+        newState.layers = ['p3/layer/p3user'];
         // console.log("Navigate to ", newState);
         _self.navigate(newState);
       });
@@ -232,12 +249,26 @@ define([
         _self.navigate(newState);
       });
 
+      function workflowRouteHandler(params) {
+        var newState = populateState(params);
+        var path = params.params[0] || '/';
+        newState.widgetClass = 'p3/widget/workflow/WorkflowManager';
+        newState.value = path;
+        newState.set = 'path';
+        newState.requireAuth = true;
+        newState.pageTitle = 'Workflows | BV-BRC';
+        _self.navigate(newState);
+      }
+      Router.register('/workflows(/.*)', workflowRouteHandler);
+      Router.register('/app/workflows(/.*)', workflowRouteHandler);
+
       Router.register('/search/(.*)', function (params, oldPath, newPath, state) {
         // console.log("Search Route: ", arguments);
         var newState = getState(params, oldPath);
         newState.widgetClass = 'p3/widget/AdvancedSearch';
         newState.requireAuth = false;
         // console.log("Navigate to ", newState);
+        newState.layers = ['p3/layer/search'];
         _self.navigate(newState);
       });
 
@@ -351,13 +382,16 @@ define([
       });
 
       Router.register('/view(/.*)', function (params, path) {
+        console.log("Register Viewer Route: ", params, path);
         var newState = getState(params, path);
         var parts = newState.pathname.split('/');
         parts.shift();
         var type = parts.shift();
 
         newState.widgetClass = 'p3/widget/viewer/' + type;
-
+        console.log("window.App:", window.App,window.App.production)
+        newState.layers = ['p3/layer/grids','p3/layer/jbrowse','p3/layer/viewers'];
+        console.log("new state)")
         _self.navigate(newState);
       });
 
@@ -368,6 +402,7 @@ define([
         var type = parts.shift();
 
         newState.widgetClass = 'p3/widget/outbreaks/' + type + '/index';
+        newState.layers = ['p3/layer/outbreaks'];
         newState.requireAuth = false;
 
         _self.navigate(newState);
@@ -394,6 +429,7 @@ define([
         const type = parts.shift();
 
         newState.widgetClass = 'p3/widget/search/' + type;
+        newState.layers = ['p3/layer/search'];
         newState.requireAuth = false;
 
         if (newState.search) {
@@ -429,6 +465,8 @@ define([
 
         // console.log("Parts:", parts, type, path)
         newState.widgetClass = 'p3/widget/app/' + type;
+        newState.layers = ['p3/layer/grids','p3/layer/viewers','p3/layer/jbrowse','p3/layer/apps'];
+
         newState.value = viewerParams;
         newState.set = 'params';
         // move requireAuth check to AppBase and its derieved class
@@ -467,8 +505,6 @@ define([
 
       /* istanbul ignore else */
       if (this.user && this.user.id) {
-        console.log('this.user: ', this.user)
-        domAttr.set('YourWorkspaceLink', 'href', '/workspace/' + this.user.id);
         var n = dom.byId('signedInAs');
         /* istanbul ignore else */
         if (n) {
@@ -480,10 +516,81 @@ define([
         } else {
           domClass.remove(document.body, 'unverified_email')
         }
+
+        // Initialize recent folders list on startup
+        this.updateRecentFoldersList();
+
+        // Initialize favorite folders list on startup
+        this.updateFavoriteFoldersList();
+
+        // Initialize saved searches list on startup
+        this.updateSavedSearchesList();
       }
 
       Topic.subscribe('/userWorkspaces', lang.hitch(this, 'updateUserWorkspaceList'));
       Topic.subscribe('/userWorkspaces', lang.hitch(this, 'updateMyDataSection'));
+
+      // Clear recent folders on logout
+      Topic.subscribe('/logout', lang.hitch(this, function () {
+        RecentFolders.clear();
+        this.updateRecentFoldersList();
+        FavoriteFolders.clearCache();
+        this.updateFavoriteFoldersList();
+        // Drop the previous user's searches, same reason as favorites.
+        SavedSearchManager._reset();
+        this.updateSavedSearchesList();
+      }));
+
+      // Refresh recent folders list on login
+      Topic.subscribe('/login', lang.hitch(this, function () {
+        // Clear favorites cache on login to handle sudo login correctly
+        FavoriteFolders.clearCache();
+        SavedSearchManager._reset();
+        this.updateRecentFoldersList();
+        this.updateFavoriteFoldersList();
+        this.updateSavedSearchesList();
+      }));
+
+      // Refresh favorites list when favorites change
+      Topic.subscribe('/FavoriteFolders/changed', lang.hitch(this, function () {
+        this.updateFavoriteFoldersList();
+      }));
+
+      // Keep the menu in step with saves, deletes and imports
+      Topic.subscribe('/SavedSearch/changed', lang.hitch(this, function () {
+        this.updateSavedSearchesList();
+      }));
+      Topic.subscribe('/SavedSearch/imported', lang.hitch(this, function () {
+        this.updateSavedSearchesList();
+      }));
+
+      // Query logging indicator
+      if (this.queryLoggingEnabled && this.user && this.user.id) {
+        var _self = this;
+        xhr('/_querylog/status', {
+          method: 'get',
+          headers: { 'Accept': 'application/json' }
+        }).then(function (data) {
+          var result = JSON.parse(data);
+          if (result.active) {
+            _self._showQueryLogIndicator();
+          }
+        }, function () {});
+
+        this.stopQueryLogging = function () {
+          xhr('/_querylog/stop', {
+            method: 'post',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': authHeader()
+            }
+          }).then(function () {
+            _self._hideQueryLogIndicator();
+            Topic.publish('/Notification', { message: 'Query logging stopped' });
+          });
+        };
+      }
 
       // update "My Data" > "Completed Jobs" count on homepage
       if (this.user && this.user.id) {
@@ -570,7 +677,6 @@ define([
           }, false)
           // show the upload and jobs widget
           window.App.uploadJobsWidget('show');
-          window.App.chatButtonWidget('show');
           window.App.checkSU();
           window.App.alreadyLoggedIn = true;
         } else {
@@ -587,7 +693,7 @@ define([
             xhr.get(userServiceURL + '/authenticate/refresh/', {
               headers: {
                 'Accept': 'application/json',
-                'Authorization': window.App.authorizationToken
+                'Authorization': authHeader()
               }
             })
               .then(
@@ -650,6 +756,8 @@ define([
     },
     suSwitchBack: function () {
       console.log('I clicked the switch back button');
+      // Clear favorite folders cache (in-memory) so it reloads for original user
+      FavoriteFolders.clearCache();
       localStorage.setItem('auth', localStorage.getItem('Aauth'));
       localStorage.setItem('tokenstring', localStorage.getItem('Atokenstring'));
       localStorage.setItem('userProfile', localStorage.getItem('AuserProfile'));
@@ -688,7 +796,9 @@ define([
         xhr.get(userServiceURL + '/user/' + userid, {
           headers: {
             'Accept': 'application/json',
-            'Authorization': token
+            // forToken: this runs during login, with the token just issued
+            // and not yet assigned to window.App.authorizationToken.
+            'Authorization': authHeader.forToken('api', token)
           }
         })
           .then(
@@ -748,26 +858,21 @@ define([
         console.log('I should not see the upload and jobs widget');
       }
     },
-    chatButtonWidget: function (action) {
-      if (action === 'show') {
-        var chatButton = new ChatButton({
-          region: 'center',
-          width: '60px',
-          height: '60px',
-          backgroundColor: '#007bff',
-          borderRadius: '50%',
-          display: 'flex',
-          alignItems: 'center',
-        });
-      } else {
-        console.log('I should not see the chat button');
-      }
+    _showQueryLogIndicator: function () {
+      var el = dom.byId('querylog-indicator');
+      if (el) { domClass.remove(el, 'dijitHidden'); }
     },
+
+    _hideQueryLogIndicator: function () {
+      var el = dom.byId('querylog-indicator');
+      if (el) { domClass.add(el, 'dijitHidden'); }
+    },
+
     refreshUser: function () {
       return xhr.get(this.userServiceURL + '/user/' + window.localStorage.userid, {
         headers: {
           'Accept': 'application/json',
-          'Authorization': window.App.authorizationToken
+          'Authorization': authHeader()
         }
       })
         .then(
@@ -799,6 +904,10 @@ define([
         localStorage.removeItem('Atokenstring');
         localStorage.removeItem('AuserProfile');
         localStorage.removeItem('Auserid');
+        // Clear recent folders on logout
+        RecentFolders.clear();
+        // Clear favorite folders cache on logout
+        FavoriteFolders.clearCache();
         window.location.assign('/');
         // remove the upload and jobs widget
         window.App.uploadJobsWidget('hide');
@@ -845,7 +954,7 @@ define([
           headers: {
             'Accept': 'application/solr+json',
             'Content-Type': 'application/rqlquery+x-www-urlencoded',
-            'Authorization': window.App.authorizationToken
+            'Authorization': authHeader()
           },
           handleAs: 'json'
         }).then(function (data) {
@@ -858,17 +967,61 @@ define([
     updateUserWorkspaceList: function (data) {
       const wsNode = dom.byId('YourWorkspaces');
       const wsMobileNode = dom.byId('YourWorkspaces-mobile');
+      const workspacesMenuNode = dom.byId('WorkspacesMenuLinks');
+      const dataMenuNode = dom.byId('DataMenuLinks');
 
       // Check if Workspace DOM nodes exist; skip if not.
-      if (!wsNode && !wsMobileNode) {
+      if (!wsNode && !wsMobileNode && !workspacesMenuNode) {
         return;
       }
 
       if (wsNode) domConstruct.empty(wsNode);
       if (wsMobileNode) domConstruct.empty(wsMobileNode);
+      if (workspacesMenuNode) domConstruct.empty(workspacesMenuNode);
+      if (dataMenuNode) domConstruct.empty(dataMenuNode);
 
       const ws = data.find(d => d.name === 'home');
       if (!ws) return;
+
+      // Update the navigation links with user's workspace path
+      // ws.path is like "/mshukla@patricbrc.org/home"
+      // Extract the user root path by removing "/home" from the end
+      const userRootPath = ws.path.replace(/\/home$/, '');
+
+      // Populate Workspaces menu
+      if (workspacesMenuNode) {
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace' + ws.path + '">Home</a>'
+        }, workspacesMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace' + userRootPath + '#myWorkspaces">My Workspaces</a>'
+        }, workspacesMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace' + userRootPath + '#sharedWithMe">Shared Workspaces</a>'
+        }, workspacesMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace/public">Public Workspaces</a>'
+        }, workspacesMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace/public/ARWattam@patricbrc.org/BV-BRC%20Workshop">BV-BRC Workshop</a>'
+        }, workspacesMenuNode);
+      }
+
+      // Populate Data menu
+      if (dataMenuNode) {
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/job/">My Jobs</a>'
+        }, dataMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/view/GenomeList/?eq(public,false)">My Genomes</a>'
+        }, dataMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace' + ws.path + '/Genome%20Groups">My Genome Groups</a>'
+        }, dataMenuNode);
+        domConstruct.create('div', {
+          innerHTML: '<a class="navigationLink" href="/workspace' + ws.path + '/Feature%20Groups">My Feature Groups</a>'
+        }, dataMenuNode);
+      }
 
       if (wsNode) {
         const d = domConstruct.create('div', { style: { 'padding-left': '12px' } }, wsNode);
@@ -902,6 +1055,167 @@ define([
           }, wsMobileNode);
         });
       }
+    },
+
+    updateRecentFoldersList: function () {
+      var desktopNode = dom.byId('RecentFoldersList');
+      var mobileNode = dom.byId('RecentFoldersList-mobile');
+      var desktopSection = dom.byId('RecentFoldersSection');
+      var mobileSection = dom.byId('RecentFoldersSection-mobile');
+
+      var folders = RecentFolders.get();
+
+      if (folders.length === 0) {
+        if (desktopSection) domStyle.set(desktopSection, 'display', 'none');
+        if (mobileSection) domStyle.set(mobileSection, 'display', 'none');
+        return;
+      }
+
+      // Show sections
+      if (desktopSection) domStyle.set(desktopSection, 'display', 'inline-block');
+      if (mobileSection) domStyle.set(mobileSection, 'display', 'block');
+
+      // Clear existing content
+      if (desktopNode) domConstruct.empty(desktopNode);
+      if (mobileNode) domConstruct.empty(mobileNode);
+
+      // Populate lists
+      folders.forEach(function (folder) {
+        // Path is already URL-encoded, so just prepend /workspace
+        var href = '/workspace' + folder.path;
+
+        if (desktopNode) {
+          domConstruct.create('a', {
+            'class': 'navigationLink',
+            href: href,
+            innerHTML: folder.name,
+            title: folder.path
+          }, desktopNode);
+          domConstruct.create('br', {}, desktopNode);
+        }
+
+        if (mobileNode) {
+          domConstruct.create('a', {
+            href: href,
+            innerHTML: folder.name,
+            title: folder.path
+          }, mobileNode);
+        }
+      });
+    },
+
+    updateFavoriteFoldersList: function () {
+      var desktopNode = dom.byId('FavoriteFoldersList');
+      var mobileNode = dom.byId('FavoriteFoldersList-mobile');
+      var desktopSection = dom.byId('FavoriteFoldersSection');
+      var mobileSection = dom.byId('FavoriteFoldersSection-mobile');
+
+      FavoriteFolders.load().then(function (folders) {
+        if (folders.length === 0) {
+          if (desktopSection) domStyle.set(desktopSection, 'display', 'none');
+          if (mobileSection) domStyle.set(mobileSection, 'display', 'none');
+          return;
+        }
+
+        // Show sections
+        if (desktopSection) domStyle.set(desktopSection, 'display', 'inline-block');
+        if (mobileSection) domStyle.set(mobileSection, 'display', 'block');
+
+        // Clear existing content
+        if (desktopNode) domConstruct.empty(desktopNode);
+        if (mobileNode) domConstruct.empty(mobileNode);
+
+        // Populate lists
+        folders.forEach(function (folderPath) {
+          // Path is already URL-encoded, extract display name
+          var name = decodeURIComponent(folderPath.split('/').filter(Boolean).pop());
+          var href = '/workspace' + folderPath;
+
+          if (desktopNode) {
+            domConstruct.create('a', {
+              'class': 'navigationLink',
+              href: href,
+              innerHTML: name,
+              title: folderPath
+            }, desktopNode);
+            domConstruct.create('br', {}, desktopNode);
+          }
+
+          if (mobileNode) {
+            domConstruct.create('a', {
+              href: href,
+              innerHTML: name,
+              title: folderPath
+            }, mobileNode);
+          }
+        });
+      });
+    },
+
+    /**
+     * Populate the Saved Searches list in the Workspaces menu.
+     *
+     * Mirrors updateFavoriteFoldersList: hide the section when there is
+     * nothing to show, and cap the list height so a long one scrolls
+     * rather than running off the menu.
+     *
+     * The hrefs carry a raw RQL query, which can contain `&gt(`/`&lt(` --
+     * legacy HTML entities the parser decodes even without a semicolon.
+     * They are therefore set as DOM attributes via domConstruct.create,
+     * never concatenated into innerHTML, or the query silently corrupts
+     * (CLAUDE.md, "RQL Queries in HTML Attributes").
+     */
+    updateSavedSearchesList: function () {
+      var desktopNode = dom.byId('SavedSearchesList');
+      var mobileNode = dom.byId('SavedSearchesList-mobile');
+      var desktopSection = dom.byId('SavedSearchesSection');
+      var mobileSection = dom.byId('SavedSearchesSection-mobile');
+
+      if (!desktopNode && !mobileNode) return;
+
+      Deferred.when(SavedSearchManager.load(), function (searches) {
+        searches = searches || [];
+
+        if (searches.length === 0) {
+          if (desktopSection) domStyle.set(desktopSection, 'display', 'none');
+          if (mobileSection) domStyle.set(mobileSection, 'display', 'none');
+          return;
+        }
+
+        if (desktopSection) domStyle.set(desktopSection, 'display', 'block');
+        if (mobileSection) domStyle.set(mobileSection, 'display', 'block');
+
+        if (desktopNode) domConstruct.empty(desktopNode);
+        if (mobileNode) domConstruct.empty(mobileNode);
+
+        searches.forEach(function (search) {
+          var href = savedSearchUrl(search);
+          if (!href) return;
+          var title = search.name + ' (' + (search.dataType || 'unknown') + ')';
+
+          if (desktopNode) {
+            domConstruct.create('a', {
+              'class': 'navigationLink',
+              href: href,
+              textContent: search.name,
+              title: title
+            }, desktopNode);
+            domConstruct.create('br', {}, desktopNode);
+          }
+
+          if (mobileNode) {
+            domConstruct.create('a', {
+              href: href,
+              textContent: search.name,
+              title: title
+            }, mobileNode);
+          }
+        });
+      }, function (err) {
+        console.error('Could not load saved searches for the menu', err);
+        if (desktopSection) domStyle.set(desktopSection, 'display', 'none');
+        if (mobileSection) domStyle.set(mobileSection, 'display', 'none');
+      });
     }
   });
 });

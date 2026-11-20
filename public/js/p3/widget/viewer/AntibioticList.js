@@ -1,13 +1,13 @@
 define([
   'dojo/_base/declare', './TabViewerBase', 'dojo/on', 'dojo/topic',
   'dojo/dom-class', 'dijit/layout/ContentPane', 'dojo/dom-construct', '../../util/QueryToEnglish',
-  '../PageGrid', '../formatter', '../AntibioticGridContainer', '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang'
+  '../PageGrid', '../formatter', '../AntibioticGridContainer', '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../../auth/authHeaders'
 ], function (
   declare, TabViewerBase, on, Topic,
   domClass, ContentPane, domConstruct, QueryToEnglish,
   Grid, formatter, AntibioticGridContainer,
-  PathJoin, xhr, lang
-) {
+  PathJoin, xhr, lang,
+  authHeader) {
   return declare([TabViewerBase], {
     baseClass: 'AntibioticList',
     disabled: false,
@@ -35,7 +35,7 @@ define([
         headers: {
           accept: 'application/solr+json',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }).then(function (res) {
@@ -63,7 +63,7 @@ define([
 
     onSetQuery: function (attr, oldVal, newVal) {
       var content = QueryToEnglish(newVal);
-      this.queryNode.innerHTML = '<span class="queryModel">Antibotics: </span>  ' + content;
+      this.queryNode.innerHTML = '<span class="queryModel">Antibiotics: </span>  ' + content;
     },
 
     setActivePanelState: function () {
@@ -108,7 +108,7 @@ define([
 
     },
     onSetTotalSpecialtyGenes: function (attr, oldVal, newVal) {
-      this.totalCountNode.innerHTML = ' ( ' + newVal + '  Antibiotics ) ';
+      this.totalCountNode.textContent = ' ( ' + newVal + '  Antibiotics ) ';
     },
     hideWarning: function () {
       if (this.warningPanel) {

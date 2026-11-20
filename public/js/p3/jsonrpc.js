@@ -1,14 +1,17 @@
-define(['dojo/request', 'dojo/_base/Deferred'
-], function (xhr, defer) {
+define(['dojo/request', 'dojo/_base/Deferred', './auth/authHeaders'
+], function (xhr, defer, authHeader) {
   var idx = 1;
   return function (url, token) {
 
     return function (method, params, options) {
       var def = new defer();
-      defer.when(xhr.post(url, {
+      var xhrPromise = xhr.post(url, {
         headers: {
           'content-type': 'application/jsonrpc+json',
-          Authorization: token,
+          // Workspace and app service JSON-RPC: bare token, never a scheme
+          // prefix. forToken, not authHeader: the token is fixed at
+          // construction and must not fall back to the ambient one.
+          Authorization: authHeader.forToken('api', token),
           'X-Requested-With': false
         },
         handleAs: 'json',
@@ -16,7 +19,9 @@ define(['dojo/request', 'dojo/_base/Deferred'
         data: JSON.stringify({
           id: idx++, method: method, params: params, jsonrpc: '2.0'
         })
-      }), function (response) {
+      });
+
+      defer.when(xhrPromise, function (response) {
         // console.log("JSON RPC RESPONSE: ", response);
         if (response.error) {
           return def.reject(response.error);
@@ -35,6 +40,13 @@ define(['dojo/request', 'dojo/_base/Deferred'
           def.reject(err.response);
         }
       });
+
+      // Attach cancel method to allow aborting the XHR request
+      def.promise.cancel = function () {
+        if (xhrPromise && xhrPromise.cancel) {
+          xhrPromise.cancel();
+        }
+      };
 
       return def.promise;
     };

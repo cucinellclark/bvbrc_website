@@ -4,6 +4,19 @@ define([
   RQLParser
 ) {
 
+  // HTML escape function to prevent XSS
+  function escapeHtml(str) {
+    if (typeof str !== 'string') {
+      str = String(str);
+    }
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
   var parseQuery = function (filter) {
     try {
       var _parsed = RQLParser.parse(filter);
@@ -36,7 +49,7 @@ define([
           }
           break;
         case 'in':
-          var f = decodeURIComponent(term.args[0]).replace(/_/g, ' ');
+          var f = escapeHtml(decodeURIComponent(term.args[0]).replace(/_/g, ' '));
           var v = term.args[1];
           // console.log('V: ', v);
           var vals;
@@ -58,43 +71,43 @@ define([
           // parsed.selected.push({field: f, value: v});
           break;
         case 'ne':
-          var f = decodeURIComponent(term.args[0]);
-          var v = decodeURIComponent(term.args[1]);
+          var f = escapeHtml(decodeURIComponent(term.args[0]));
+          var v = escapeHtml(decodeURIComponent(term.args[1]));
           out =  f + '<span class="searchOperator"> is not </span>' + v;
           break;
         case 'eq':
-          var f = decodeURIComponent(term.args[0]).replace(/_/g, ' ');
-          var v = decodeURIComponent(term.args[1]);
+          var f = escapeHtml(decodeURIComponent(term.args[0]).replace(/_/g, ' '));
+          var v = escapeHtml(decodeURIComponent(term.args[1]));
           out =  '<span class="searchField">' + f  + ' </span><span class="searchOperator"> is </span><span class="searchValue">' + v + '</span>';
           break;
         case 'keyword':
-          out = '<span class="searchValue"> '  + decodeURIComponent(term.args[0]) + '</span>';
+          out = '<span class="searchValue"> '  + escapeHtml(decodeURIComponent(term.args[0])) + '</span>';
           break;
         case 'not':
           out = '<span class="searchOperator"> NOT </span>' + walk(term.args[0]);
           break;
         case 'between':
-          out = `<span class="searchField">${term.args[0]}</span> is between ${term.args[1]} and ${term.args[2]}`
+          out = '<span class="searchField">' + escapeHtml(term.args[0]) + ' </span><span class="searchOperator"> is between </span><span class="searchValue">' + escapeHtml(term.args[1]) + '</span> and <span class="searchValue">' + escapeHtml(term.args[2]) + '</span>';
           break;
         case 'lt':
-          out = `<span class="searchField">${term.args[0]}</span> &lt;= ${term.args[1]}`
+          out = '<span class="searchField">' + escapeHtml(term.args[0]) + ' </span><span class="searchOperator"> &lt;= </span><span class="searchValue">' + escapeHtml(term.args[1]) + '</span>';
           break;
         case 'gt':
-          out = `<span class="searchField">${term.args[0]}</span> &gt;= ${term.args[1]}`
+          out = '<span class="searchField">' + escapeHtml(term.args[0]) + ' </span><span class="searchOperator"> &gt;= </span><span class="searchValue">' + escapeHtml(term.args[1]) + '</span>';
           break;
         case 'GenomeGroup':
           var groupParts = decodeURIComponent(term.args[0]).split('/');
-          var groupName = groupParts[groupParts.length - 1];
+          var groupName = escapeHtml(groupParts[groupParts.length - 1]);
           out = 'Genome Group <span class="searchValue">' + groupName + '</span>';
           break;
         case 'FeatureGroup':
           var groupParts = decodeURIComponent(term.args[0]).split('/');
-          var groupName = groupParts[groupParts.length - 1];
+          var groupName = escapeHtml(groupParts[groupParts.length - 1]);
           out = 'Feature Group <span class="searchValue">' + groupName + '</span>';
           break;
         default:
           if (typeof term == 'string' || typeof term == 'number') {
-            return '<span class="searchValue">'  + decodeURIComponent(term) + '</span>';
+            return '<span class="searchValue">'  + escapeHtml(decodeURIComponent(term)) + '</span>';
           }
           // console.log("Skipping Unused term: ", term.name, term.args);
       }
@@ -106,10 +119,40 @@ define([
   };
 
 
-  return function (query) {
+  var queryToEnglish = function (query) {
     var q = parseQuery(query);
     // q = q.substr(1, q.length-2);
     return q;
   };
+
+  /**
+   * The same description with the markup removed.
+   *
+   * The main function emits HTML -- <span class="searchField"> and friends
+   * -- which suits the list viewers that drop it straight into innerHTML.
+   * Anywhere the text goes into a title attribute, a dialog label, or a
+   * saved record it has to be plain, and three call sites were already
+   * written against a `toPlainText` that did not exist (SaveSearchDialog,
+   * SavedSearchBrowser, and a guarded one in QueryDescriptor). This adds
+   * it rather than scattering strip-tag calls at each.
+   *
+   * Entities are decoded after stripping, so a query containing `>` comes
+   * back as `>` rather than `&gt;`.
+   */
+  queryToEnglish.toPlainText = function (query) {
+    var html = queryToEnglish(query);
+    if (!html) return '';
+    return String(html)
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  return queryToEnglish;
 
 });

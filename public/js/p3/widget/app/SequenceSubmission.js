@@ -2,13 +2,13 @@ define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/_base/Deferred', 'dojo/store/Memory', 'dojo/on', 'dojo/query',
   'dojo/dom-class', 'dojo/dom-construct', 'dojo/dom-style', 'dojo/topic', 'dojo/when', 'dojo/request',
   './AppBase', 'dojox/data/CsvStore', '../../store/SequenceSubmissionSample', 'dojo/text!./templates/SequenceSubmission.html',
-  'dijit/form/Form', '../../util/PathJoin', '../../WorkspaceManager', 'dijit/registry', 'dijit/Dialog', 'FileSaver'
+  'dijit/form/Form', '../../util/PathJoin', '../../WorkspaceManager', 'dijit/registry', 'dijit/Dialog', 'FileSaver', '../../auth/authHeaders'
 ], function (
   declare, lang, Deferred, Memory, on, query,
   domClass, domConstruct, domStyle, Topic, when, request,
   AppBase, CsvStore, SubmissionSample, Template,
-  FormMixin, PathJoin, WorkspaceManager, registry, Dialog, saveAs
-) {
+  FormMixin, PathJoin, WorkspaceManager, registry, Dialog, saveAs,
+  authHeader) {
 
   return declare([AppBase], {
     baseClass: 'SequenceSubmission',
@@ -70,9 +70,12 @@ define([
       }));
 
       // activate genome group selector when user is logged in
-      if (window.App.user) {
-        this.defaultPath = WorkspaceManager.getDefaultFolder() || this.activeWorkspacePath;
+      this.defaultPath = WorkspaceManager.getDefaultFolder() || this.activeWorkspacePath;
+      if (this.output_path) {
+        this.output_path.set('value', this.defaultPath);
+      }
 
+      if (window.App.user) {
         var user = window.App.user;
         this.first_name.set('value', user.first_name);
         this.last_name.set('value', user.last_name);
@@ -427,10 +430,6 @@ define([
             _self.doSubmit(values, start_params).then(function (results) {
               console.log('Job Submission Results: ', results);
 
-              if (window.gtag) {
-                gtag('event', this.applicationName, {event_category: 'Services'});
-              }
-
               domClass.remove(_self.domNode, 'Working');
               domClass.add(_self.domNode, 'Submitted');
               _self.submitButton.set('disabled', false);
@@ -447,7 +446,7 @@ define([
 
               when(request.post('/notifySubmitSequence', {
                 headers: {
-                  'Authorization': (window.App.authorizationToken || ''),
+                  'Authorization': authHeader(),
                   'enctype': 'multipart/form-data'
                 },
                 data: formData

@@ -6,7 +6,15 @@ define([
   'dijit/Dialog', 'dijit/popup', 'dijit/TooltipDialog', './DownloadTooltipDialog', './PerspectiveToolTip',
   './CopyTooltipDialog', './PermissionEditor', '../WorkspaceManager', '../DataAPI', 'dojo/_base/Deferred', '../util/PathJoin',
   './FeatureDetailsTooltipDialog', './ServicesTooltipDialog', './RerunUtility', 'dojox/widget/Standby',
-  './copilot/ChatSessionContainerSidePanel', './copilot/CopilotApi', './copilot/ChatSessionOptionsBarSidePanel'
+  './copilot/CopilotApi', './copilot/ChatSessionOptionsBarSidePanel',
+  '../auth/authHeaders',
+  '../util/QueryDescriptor',
+  '../util/savedSelection',
+  '../util/SavedSearchManager',
+  './download/UnifiedDownloadWizard',
+  './download/SaveSearchDialog',
+  '../util/joinTooBroad', './JoinTooBroadMessage',
+  './ColumnsGenome', './AdvancedSearchFields', '../util/constructMetadataName', '../store/GenomeMetadataStore'
 ], function (
   declare, BorderContainer, on, domConstruct,
   request, when, domClass,
@@ -15,8 +23,24 @@ define([
   Dialog, popup, TooltipDialog, DownloadTooltipDialog, PerspectiveToolTipDialog,
   CopyTooltipDialog, PermissionEditor, WorkspaceManager, DataAPI, Deferred, PathJoin,
   FeatureDetailsTooltipDialog, ServicesTooltipDialog, RerunUtility, Standby,
-  ChatSessionContainerSidePanel, CopilotAPI, ChatSessionOptionsBar
+  CopilotAPI, ChatSessionOptionsBar,
+  authHeader,
+  QueryDescriptor, savedSelection, SavedSearchManager,
+  UnifiedDownloadWizard, SaveSearchDialog,
+  joinTooBroad, JoinTooBroadMessage,
+  ColumnsGenome, AdvancedSearchFields, constructMetadataName, GenomeMetadataStore
 ) {
+
+  var searchColumnDefinitions = {};
+  Object.keys(ColumnsGenome).forEach(function (name) {
+    var column = ColumnsGenome[name];
+    searchColumnDefinitions[column.field || name] = column;
+  });
+  AdvancedSearchFields.genome.forEach(function (field) {
+    if (field.search && !/^-/.test(field.field) && !searchColumnDefinitions[field.field]) {
+      searchColumnDefinitions[field.field] = { label: field.label || constructMetadataName(field.field), field: field.field, hidden: true };
+    }
+  });
 
   var mmc = '<div class="wsActionTooltip" rel="dna">Nucleotide</div><div class="wsActionTooltip" rel="protein">Amino Acid</div>';
   var viewMSATT = new TooltipDialog({
@@ -99,6 +123,69 @@ define([
   });
 
   return declare([BorderContainer], {
+    _prepareSearchColumns: function (state) {
+      var container = this;
+      var requested = state && state.hashParams && state.hashParams.defaultColumns;
+      if (!requested || !container.gridCtor) return;
+      var key = JSON.stringify([state.search || '', state.taxon_id || '', requested]);
+      if (container.grid && container._searchColumnContext === key) return;
+
+      var originals = container.grid ? container.grid._columns : (container.columns || container.gridCtor.prototype.columns);
+      if (!originals) return;
+      var columns = {};
+      Object.keys(originals).forEach(function (name) {
+        columns[name] = name === 'Selection Checkboxes' ? originals[name] : lang.mixin({}, originals[name]);
+      });
+      var childModel = container.dataModel === 'genome_sequence' || container.dataModel === 'genome_feature';
+      var genomeModel = container.dataModel === 'genome';
+      var fields = (container._searchGenomeFields || []).slice();
+      var changes = [];
+      requested.split(',').forEach(function (token) {
+        token = token.trim();
+        var hidden = token.charAt(0) === '-';
+        var field = /^[+-]/.test(token) ? token.substr(1) : token;
+        if (field === 'collection_date_dr') field = 'collection_date';
+        // Some legacy column IDs differ from the API field (e.g. H1 Clade Global).
+        var name = Object.prototype.hasOwnProperty.call(columns, field) ? field
+          : Object.keys(columns).filter(function (id) { return columns[id].field === field; })[0];
+        if (!name) {
+          if (hidden || (!childModel && !genomeModel) || !Object.prototype.hasOwnProperty.call(searchColumnDefinitions, field)) return;
+          name = field;
+          columns[name] = lang.mixin({}, searchColumnDefinitions[field]);
+          if (childModel) {
+            columns[name].sortable = false;
+            columns[name].group = 'Genome Metadata';
+            if (field === 'genome_length') columns[name].label = 'Genome Size (bp)';
+            fields.push(field);
+          }
+        }
+        columns[name].hidden = hidden;
+        changes.push({ name: name, hidden: hidden });
+      });
+
+      if (fields.length && fields.join(',') !== (container._searchGenomeFields || []).join(',')) {
+        var baseStore = container._searchBaseStore || container.store
+          || (container.grid && container.grid.store) || container.gridCtor.prototype.store;
+        if (baseStore) {
+          container._searchBaseStore = baseStore;
+          container.store = GenomeMetadataStore(baseStore, fields, container.apiServer);
+          if (container.grid) container.grid.store = container.store;
+          container._searchGenomeFields = fields;
+        }
+      }
+      if (container.grid) {
+        // Apply once per search, so subsequent filtering does not undo a user's
+        // manual column choices. New metadata fields need a column definitions rebuild.
+        if (Object.keys(columns).length !== Object.keys(originals).length) container.grid.set('columns', columns);
+        else {
+          changes.forEach(function (change) { container.grid.toggleColumnHiddenState(change.name, change.hidden); });
+        }
+        container._searchColumnContext = key;
+      } else {
+        container.columns = columns;
+      }
+    },
+
     'class': 'GridContainer',
     gutters: false,
     gridCtor: null,
@@ -158,6 +245,9 @@ define([
     onSetState: function (attr, oldState, state) {
       if (!state) {
         return;
+      }
+      if (this.selectionActionBar) {
+        this.selectionActionBar.set('selection', this.selectionActionBar.get('selection') || []);
       }
       var q = [];
 
@@ -221,19 +311,7 @@ define([
         }
 
         // Show/hide columns if requested by user
-        if (state.hashParams.defaultColumns && this.grid) {
-          const columns = state.hashParams.defaultColumns.split(',');
-          for (let column of columns) {
-            column = column.trim();
-            if (!column) continue; // Skip empty columns
-
-            const isHidden = column.charAt(0) === '-';
-            const name = column.charAt(0) === '-' || column.charAt(0) === '+' ? column.substring(1) : column;
-            if (name in this.grid._columns) {
-              this.grid.toggleColumnHiddenState(name, isHidden);
-            }
-          }
-        }
+        this._prepareSearchColumns(state);
       } else {
         state.hashParams = {};
         if (!oldState && this.defaultFilter) {
@@ -301,6 +379,150 @@ define([
       }
     },
 
+    /**
+     * Open the download wizard for this grid.
+     *
+     * Shared by both download entry points -- the blue button above the
+     * table and the DOWNLOAD action in the green bar -- so the two cannot
+     * drift apart. Previously the blue button opened a small tooltip
+     * dialog with a short format list while only ADV DWNLD reached the
+     * wizard, which meant the obvious button was the less capable one.
+     *
+     * `selection` may be empty. QueryDescriptor.createFromGrid falls back
+     * to the grid's own query in that case, so the wizard opens scoped to
+     * the whole result set rather than refusing -- which is what makes the
+     * green-bar button useful with nothing selected.
+     */
+    openDownloadWizard: function (selection, container) {
+      try {
+        UnifiedDownloadWizard.show({
+          queryDescriptor: this.buildQueryDescriptor(selection, container)
+        });
+      } catch (e) {
+        console.error('Download wizard error:', e);
+      }
+    },
+
+    /**
+     * Describe what the grid is currently showing.
+     *
+     * Both DOWNLOAD and SAVE need the same answer to "what query is this
+     * grid displaying, and against which collection?", so they share this
+     * rather than each assembling a descriptor.
+     *
+     * SAVE used to call createFromGrid() bare, leaving dataType and
+     * primaryKey to be inferred from the container type alone. That
+     * inference happens to agree with the container's own dataModel and
+     * primaryKey for the grids checked, so this is not a bug fix -- but
+     * the container's values are the authoritative ones, and a saved
+     * search whose primaryKey disagrees with the download path's
+     * produces a zero-byte file rather than an error (CLAUDE.md,
+     * Pitfall 1a). One builder means they cannot disagree.
+     *
+     * `selection` may be empty; the descriptor then describes the whole
+     * result set, which is what lets both buttons work with nothing
+     * selected.
+     */
+    buildQueryDescriptor: function (selection, container) {
+      var dataType = this.dataModel || 'genome_feature';
+      var primaryKey = this.primaryKey || 'id';
+      var grid = (container && container.grid) || this.grid;
+
+      var descriptor = QueryDescriptor.createFromGrid(grid, this.containerType, {
+        selection: selection || [],
+        primaryKey: primaryKey
+      });
+
+      // The GridContainer's dataModel is more reliable than whatever the
+      // descriptor inferred from the container type.
+      descriptor.dataType = dataType;
+      descriptor.primaryKey = primaryKey;
+      descriptor.rqlQuery = (grid && grid.get('query')) || '';
+
+      // Keep the route back to the form that built this search, so a
+      // reloaded saved search still offers EDIT SEARCH.
+      //
+      // The live button reads a sessionStorage record written at submit
+      // time, which is per-tab and does not survive the session -- fine
+      // for Back, useless for something saved to the workspace. The
+      // form also serialises into the search page's own `fluSearch`
+      // hash, and that URL is durable, so persist that instead.
+      var editUrl = this._getSearchFormUrl();
+      if (editUrl) {
+        descriptor.searchFormUrl = editUrl;
+      }
+
+      return descriptor;
+    },
+
+    /**
+     * The URL of the form that produced the current results, when the
+     * results came from one and that form can rebuild itself from a URL.
+     *
+     * Today that means Influenza Search, whose `fluSearch` hash carries
+     * the whole form. Returns null when the form state only exists in
+     * sessionStorage/history (the oversized-form path), because a URL
+     * that cannot restore the selections is worse than no button.
+     */
+    _getSearchFormUrl: function () {
+      var returnUrl = this._getInfluenzaSearchReturnUrl();
+      if (!returnUrl) return null;
+      // Only durable if the form actually round-trips through the hash.
+      return /[#&]fluSearch=/.test(returnUrl) ? returnUrl : null;
+    },
+
+    /**
+     * Re-select the rows a saved search was saved with.
+     *
+     * Reached via `#savedSearch=<id>`, which savedSearchUrl adds when the
+     * search carries a selection. The ids live in the saved search rather
+     * than the URL because a large selection is tens of kilobytes.
+     *
+     * Only rows that actually resolve are selected -- dgrid will happily
+     * accept an id that is not in the result set, producing a selection
+     * the DOM and the action bar disagree with. When rows are missing the
+     * user is told, because a silently smaller selection looks like the
+     * save lost data.
+     */
+    _restoreSavedSelection: function () {
+      var hashParams = this.state && this.state.hashParams;
+      var searchId = hashParams && hashParams.savedSearch;
+      if (!searchId || !this.grid) return;
+
+      try {
+        searchId = decodeURIComponent(searchId);
+      } catch (e) {
+        // leave it as-is; a malformed id simply will not resolve
+      }
+
+      var self = this;
+      when(SavedSearchManager.load(), function () {
+        var search = SavedSearchManager.get(searchId);
+
+        // The saved searches are only now in memory, so EDIT SEARCH --
+        // whose visibility depends on this search's searchFormUrl --
+        // could not have been evaluated correctly at setupActions time.
+        // Re-run the action bar's filter. Done before the early return
+        // below so a saved search with no selection still gets it.
+        self._refreshSelectionActions();
+
+        if (!search || !search.selectedIds || !search.selectedIds.length) {
+          return;
+        }
+
+        var result = savedSelection.applySelection(self.grid, search.selectedIds);
+        var message = savedSelection.describeRestore(
+          result,
+          search.metadata && search.metadata.selectionCount
+        );
+        if (message) {
+          Topic.publish('/Notification', { message: message, type: 'message' });
+        }
+      }, function (err) {
+        console.error('Could not load saved searches to restore selection', err);
+      });
+    },
+
     visible: false,
     _setVisibleAttr: function (visible) {
       this.visible = visible;
@@ -365,133 +587,113 @@ define([
         },
         true
       ],
+      // Chat icon in action bar - commented out so it doesn't appear
+      // [
+      //   'CopilotChat',
+      //   'fa icon-comment fa-2x',
+      //   {
+      //     label: 'Chat',
+      //     tooltip: 'Chat with Copilot',
+      //     persistent: true,
+      //     validTypes: ['*'],
+      //   },
+      //   function (selection, container, button) {
+      //     console.log('CopilotChat');
+      //     // Check if chat panel already exists
+      //     if (this.chatPanelWrapper) {
+      //       // If chat panel exists, toggle between chat and details panel
+      //       if (this.getChildren().indexOf(this.chatPanelWrapper) > -1) {
+      //         // Chat panel is currently shown, switch to details panel
+      //         this.removeChild(this.chatPanelWrapper);
+      //         if (this.itemDetailPanel) {
+      //           this.addChild(this.itemDetailPanel);
+      //         }
+      //       } else {
+      //         // Details panel is shown, switch to chat panel
+      //         if (this.itemDetailPanel) {
+      //           this.removeChild(this.itemDetailPanel);
+      //         }
+      //         this.addChild(this.chatPanelWrapper);
+      //       }
+      //       return;
+      //     }
+      //
+      //     // Create new CopilotAPI
+      //     this.copilotAPI = new CopilotAPI({
+      //       user_id: window.App.user.l_id
+      //     });
+      //
+      //     this.copilotAPI.getModelList().then(lang.hitch(this, function(modelsAndRag) {
+      //
+      //       var modelList = JSON.parse(modelsAndRag.models);
+      //       var ragList = JSON.parse(modelsAndRag.vdb_list);
+      //
+      //       // Add options bar to top of sidebar
+      //       var chatOptionsBar = new ChatSessionOptionsBar({
+      //         region: 'top',
+      //         copilotApi: this.copilotAPI,
+      //         modelList: modelList,
+      //         ragList: ragList
+      //       });
+      //
+      //       // Create new chat panel wrapped in a ContentPane to prevent layout conflicts
+      //       this.chatPanelWrapper = new ContentPane({
+      //         region: 'right',
+      //         splitter: true,
+      //         style: 'width: 32%; padding: 0; margin: 0; overflow: hidden;',
+      //         layoutPriority: 3
+      //       });
+      //
+      //       this.chatPanel = new ChatSessionContainerSidePanel({
+      //         style: 'width: 100%; height: 100%; border: 0; padding: 0; margin: 0;',
+      //         copilotApi: this.copilotAPI,
+      //         containerSelection: this.selectionActionBar.get('selection'),
+      //         optionsBar: chatOptionsBar,
+      //         context: 'grid-container'
+      //       });
+      //       this.chatPanel._setupContainerWatch();
+      //
+      //       // Add chat panel to wrapper
+      //       this.chatPanelWrapper.addChild(this.chatPanel);
+      //
+      //       // Remove itemDetailPanel if it exists and add wrapped chat panel in its place
+      //       if (this.itemDetailPanel && this.getChildren().indexOf(this.itemDetailPanel) > -1) {
+      //         this.removeChild(this.itemDetailPanel);
+      //       }
+      //
+      //       // Add wrapped chat panel
+      //       this.addChild(this.chatPanelWrapper);
+      //
+      //       // Wait for input widget to be created before setting initial selection
+      //       setTimeout(lang.hitch(this, function() {
+      //         if (this.chatPanel.inputWidget && this.selectionActionBar.get('selection').length > 0) {
+      //           this.chatPanel.set('containerSelection', this.selectionActionBar.get('selection'));
+      //           this.chatPanel.inputWidget.setSystemPromptWithData(this.selectionActionBar.get('selection'));
+      //         }
+      //       }), 300);
+      //     })).catch(lang.hitch(this, function(err) {
+      //       new Dialog({
+      //         title: "Service Unavailable",
+      //         content: "The BV-BRC Copilot service is currently disabled. Please try again later.",
+      //         style: "width: 300px"
+      //       }).show();
+      //       console.error('Error setting up chat panel:', err);
+      //     }));
+      //   },
+      //   true
+      // ],
+      // There is no 'Selected' download action here. It opened the same
+      // wizard with the same arguments as DOWNLOAD below -- two buttons,
+      // one behaviour -- once both entry points were routed through
+      // openDownloadWizard(). DOWNLOAD is persistent and already scopes
+      // itself to the selection when there is one.
+      //
+      // Subclasses that concat their own 'DownloadSelection' (the 'DWNLD'
+      // tooltip-dialog flow in ProteinFamilies*, SubSystems*,
+      // IDMappingAppResult, InteractionGraph) are unaffected: each array
+      // entry gets its own addAction call and _actions is keyed by name,
+      // so theirs was already the one that won.
       [
-        'CopilotChat',
-        'fa icon-comment fa-2x',
-        {
-          label: 'Chat',
-          tooltip: 'Chat with Copilot',
-          persistent: true,
-          validTypes: ['*'],
-        },
-        function (selection, container, button) {
-          console.log('CopilotChat');
-          // Check if chat panel already exists
-          if (this.chatPanelWrapper) {
-            // If chat panel exists, toggle between chat and details panel
-            if (this.getChildren().indexOf(this.chatPanelWrapper) > -1) {
-              // Chat panel is currently shown, switch to details panel
-              this.removeChild(this.chatPanelWrapper);
-              if (this.itemDetailPanel) {
-                this.addChild(this.itemDetailPanel);
-              }
-            } else {
-              // Details panel is shown, switch to chat panel
-              if (this.itemDetailPanel) {
-                this.removeChild(this.itemDetailPanel);
-              }
-              this.addChild(this.chatPanelWrapper);
-            }
-            return;
-          }
-
-          // Create new CopilotAPI
-          this.copilotAPI = new CopilotAPI({
-            user_id: window.App.user.l_id
-          });
-
-          this.copilotAPI.getModelList().then(lang.hitch(this, function(modelsAndRag) {
-
-            var modelList = JSON.parse(modelsAndRag.models);
-            var ragList = JSON.parse(modelsAndRag.vdb_list);
-
-            // Add options bar to top of sidebar
-            var chatOptionsBar = new ChatSessionOptionsBar({
-              region: 'top',
-              copilotApi: this.copilotAPI,
-              modelList: modelList,
-              ragList: ragList
-            });
-
-            // Create new chat panel wrapped in a ContentPane to prevent layout conflicts
-            this.chatPanelWrapper = new ContentPane({
-              region: 'right',
-              splitter: true,
-              style: 'width: 32%; padding: 0; margin: 0; overflow: hidden;',
-              layoutPriority: 3
-            });
-
-            this.chatPanel = new ChatSessionContainerSidePanel({
-              style: 'width: 100%; height: 100%; border: 0; padding: 0; margin: 0;',
-              copilotApi: this.copilotAPI,
-              containerSelection: this.selectionActionBar.get('selection'),
-              optionsBar: chatOptionsBar,
-              context: 'grid-container'
-            });
-            this.chatPanel._setupContainerWatch();
-
-            // Add chat panel to wrapper
-            this.chatPanelWrapper.addChild(this.chatPanel);
-
-            // Remove itemDetailPanel if it exists and add wrapped chat panel in its place
-            if (this.itemDetailPanel && this.getChildren().indexOf(this.itemDetailPanel) > -1) {
-              this.removeChild(this.itemDetailPanel);
-            }
-
-            // Add wrapped chat panel
-            this.addChild(this.chatPanelWrapper);
-
-            // Wait for input widget to be created before setting initial selection
-            setTimeout(lang.hitch(this, function() {
-              if (this.chatPanel.inputWidget && this.selectionActionBar.get('selection').length > 0) {
-                this.chatPanel.set('containerSelection', this.selectionActionBar.get('selection'));
-                this.chatPanel.inputWidget.setSystemPromptWithData(this.selectionActionBar.get('selection'));
-              }
-            }), 300);
-          })).catch(lang.hitch(this, function(err) {
-            new Dialog({
-              title: "Service Unavailable",
-              content: "The BV-BRC Copilot service is currently disabled. Please try again later.",
-              style: "width: 300px"
-            }).show();
-            console.error('Error setting up chat panel:', err);
-          }));
-        },
-        true
-      ], [
-        'DownloadSelection',
-        'fa icon-download fa-2x',
-        {
-          label: 'DWNLD',
-          multiple: true,
-          validTypes: ['*'],
-          ignoreDataType: true,
-          tooltip: 'Download Selection',
-          max: 10000,
-          tooltipDialog: downloadSelectionTT,
-          validContainerTypes: ['sequence_feature_data', 'genome_data', 'sequence_data', 'feature_data', 'protein_data', 'spgene_data', 'spgene_ref_data', 'transcriptomics_experiment_data', 'transcriptomics_sample_data', 'experiment_data', 'bioset_data', 'pathway_data', 'transcriptomics_gene_data', 'gene_expression_data', 'interaction_data', 'genome_amr_data', 'structure_data', 'proteinFeatures_data', 'pathwayTab_data', 'subsystemTab_data', 'epitope_data', 'surveillance_data', 'serology_data']
-        },
-        function (selection, container) {
-
-          this.selectionActionBar._actions.DownloadSelection.options.tooltipDialog.set('selection', selection);
-          this.selectionActionBar._actions.DownloadSelection.options.tooltipDialog.set('containerType', this.containerType);
-          if (container && container.grid) {
-            this.selectionActionBar._actions.DownloadSelection.options.tooltipDialog.set('grid', container.grid);
-          }
-
-          this.selectionActionBar._actions.DownloadSelection.options.tooltipDialog.timeout(3500);
-
-          setTimeout(lang.hitch(this, function () {
-            popup.open({
-              popup: this.selectionActionBar._actions.DownloadSelection.options.tooltipDialog,
-              around: this.selectionActionBar._actions.DownloadSelection.button,
-              orient: ['below']
-            });
-          }), 10);
-
-        },
-        false
-      ], [
         'CopySelection',
         'fa icon-clipboard2 fa-2x',
         {
@@ -523,6 +725,77 @@ define([
 
         },
         false
+      ], [
+        'SaveSearch',
+        'fa icon-bookmark fa-2x',
+        {
+          label: 'SAVE',
+          // Always visible, like DOWNLOAD: what gets saved is the grid's
+          // query, which exists whether or not any rows are selected. The
+          // old `multiple: false` with no `persistent` meant the button
+          // appeared only when exactly one row was selected -- the one
+          // case where saving a search is least useful.
+          persistent: true,
+          multiple: true,
+          validTypes: ['*'],
+          ignoreDataType: true,
+          tooltip: 'Save Current Search',
+          validContainerTypes: ['sequence_feature_data', 'genome_data', 'sequence_data', 'feature_data', 'protein_data', 'spgene_data', 'spgene_ref_data', 'transcriptomics_experiment_data', 'transcriptomics_sample_data', 'experiment_data', 'bioset_data', 'pathway_data', 'transcriptomics_gene_data', 'gene_expression_data', 'interaction_data', 'genome_amr_data', 'structure_data', 'proteinFeatures_data', 'pathwayTab_data', 'subsystemTab_data', 'epitope_data', 'surveillance_data', 'serology_data']
+        },
+        function (selection, container) {
+          try {
+            // Same descriptor the download path builds, so a saved search
+            // downloads identically to the grid it was saved from.
+            var descriptor = this.buildQueryDescriptor(selection, container);
+
+            // Persist the row selection, capped. selectedRows is transient
+            // (the download path uses it for cross-collection linkFields)
+            // and must not reach the preferences file.
+            var capped = savedSelection.capSelection(descriptor.selectedIds);
+            descriptor.selectedIds = capped.ids;
+            delete descriptor.selectedRows;
+
+            if (capped.total > 0) {
+              descriptor.metadata = descriptor.metadata || {};
+              descriptor.metadata.selectionCount = capped.total;
+              if (capped.truncated) {
+                descriptor.metadata.selectionTruncated = true;
+              }
+            }
+
+            SaveSearchDialog.show({
+              queryDescriptor: descriptor,
+              onSave: lang.hitch(this, function (saved) {
+                if (window.App && window.App.showMessage) {
+                  window.App.showMessage('Search saved: ' + saved.name);
+                }
+              })
+            });
+          } catch (e) {
+            console.error('SaveSearch error:', e);
+          }
+        },
+        true
+      ], [
+        'Download',
+        'fa icon-download fa-2x',
+        {
+          label: 'DOWNLOAD',
+          // Always visible: with nothing selected the wizard opens on the
+          // whole result set, which is the common case and used to require
+          // finding a different button.
+          persistent: true,
+          multiple: true,
+          validTypes: ['*'],
+          ignoreDataType: true,
+          tooltip: 'Download this data',
+          max: 100000,
+          validContainerTypes: ['sequence_feature_data', 'genome_data', 'sequence_data', 'feature_data', 'protein_data', 'spgene_data', 'spgene_ref_data', 'transcriptomics_experiment_data', 'transcriptomics_sample_data', 'experiment_data', 'bioset_data', 'pathway_data', 'transcriptomics_gene_data', 'gene_expression_data', 'interaction_data', 'genome_amr_data', 'structure_data', 'proteinFeatures_data', 'pathwayTab_data', 'subsystemTab_data', 'epitope_data', 'surveillance_data', 'serology_data']
+        },
+        function (selection, container) {
+          this.openDownloadWizard(selection, container);
+        },
+        true
       ], [
         'Services',
         'fa icon-cog fa-2x',
@@ -586,10 +859,15 @@ define([
           tooltip: 'Switch to Feature View. Press and Hold for more options.',
           validContainerTypes: ['feature_data', 'protein_data', 'transcriptomics_gene_data', 'structure_data', 'proteinFeatures_data', 'pathwayTab_data', 'subsystemTab_data'],
           pressAndHold: function (selection, button, opts, evt) {
+            var featureId = selection[0].feature_id || selection[0].patric_id;
+            if (!featureId) {
+              console.warn('No feature ID available for this selection');
+              return;
+            }
             popup.open({
               popup: new PerspectiveToolTipDialog({
                 perspective: 'Feature',
-                perspectiveUrl: '/view/Feature/' + selection[0].feature_id
+                perspectiveUrl: '/view/Feature/' + featureId
               }),
               around: button,
               orient: ['below']
@@ -598,10 +876,12 @@ define([
         },
         function (selection) {
           var sel = selection[0];
-          Topic.publish('/navigate', {
-            href: '/view/Feature/' + sel.feature_id + '#view_tab=overview',
-            target: 'blank'
-          });
+          var featureId = sel.feature_id || sel.patric_id;
+          if (!featureId) {
+            console.warn('No feature ID available for this selection');
+            return;
+          }
+          window.open('/view/Feature/' + featureId + '#view_tab=overview', '_blank');
         },
         false
       ],  [
@@ -830,7 +1110,7 @@ define([
               Accept: 'application/json',
               'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
               'X-Requested-With': null,
-              Authorization: (window.App.authorizationToken || '')
+              Authorization: authHeader()
             },
             data : 'in(id,(' + idList.join(',') + '))&gt(collection_latitude,-91)&select(id,collection_latitude,collection_longitude)&limit(' + idList.length + ')'
             }), function (response) {
@@ -943,7 +1223,7 @@ define([
             popup.open({
               popup: new PerspectiveToolTipDialog({
                 perspective: 'GenomeList',
-                perspectiveUrl: '/view/GenomeList/?eq(*,*)&genome(in(genome_id,(' + genome_ids.join(',') + ')))'
+                perspectiveUrl: '/view/GenomeList/?eq(genome_id,*)&genome(in(genome_id,(' + genome_ids.join(',') + ')))'
               }),
               around: button,
               orient: ['below']
@@ -952,7 +1232,7 @@ define([
         },
         function (selection) {
           const genome_ids = Array.from(selection.reduce((p, v) => { return p.add(v.genome_id) }, new Set()))
-          Topic.publish('/navigate', { href: '/view/GenomeList/?eq(*,*)&genome(in(genome_id,(' + genome_ids.join(',') + ')))' });
+          Topic.publish('/navigate', { href: '/view/GenomeList/?eq(genome_id,*)&genome(in(genome_id,(' + genome_ids.join(',') + ')))' });
         },
         false
       ],
@@ -1049,7 +1329,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(pathway_id,(' + pathway_ids.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1073,7 +1353,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(ec_number,(' + ec_numbers.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1131,7 +1411,7 @@ define([
               console.log('temporary group folder already created');
             }));
           };
-          var hidden_group_path = WorkspaceManager.getDefaultFolder() + '/home/._tmp_groups';
+          var hidden_group_path = WorkspaceManager.getDefaultFolder() + '/._tmp_groups';
           var group_name = 'tmp_feature_group_' + Date.now();
           var group_path = hidden_group_path + '/' + group_name;
           console.log('tmp_group = ', group_name);
@@ -1200,7 +1480,7 @@ define([
                   Accept: 'application/json',
                   'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                   'X-Requested-With': null,
-                  Authorization: (window.App.authorizationToken || '')
+                  Authorization: authHeader()
                 },
                 data: 'and(in(' + familyIdName + ',(' + familyIds.join(',') + ')),in(genome_id,(' + genomeIds.join(',') + ')))&select(feature_id)&limit(25000)'
               }), function (response) {
@@ -1231,7 +1511,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(pathway_id,(' + pathway_ids.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1259,7 +1539,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(ec_number,(' + ec_numbers.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1397,7 +1677,7 @@ define([
                   Accept: 'application/json',
                   'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                   'X-Requested-With': null,
-                  Authorization: (window.App.authorizationToken || '')
+                  Authorization: authHeader()
                 },
                 data: 'and(in(' + familyIdName + ',(' + familyIds.join(',') + ')),in(genome_id,(' + genomeIds.join(',') + ')))&select(feature_id)&limit(25000)'
               }), function (response) {
@@ -1431,7 +1711,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(pathway_id,(' + pathway_ids.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1456,7 +1736,7 @@ define([
                       Accept: 'application/json',
                       'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
                       'X-Requested-With': null,
-                      Authorization: (window.App.authorizationToken || '')
+                      Authorization: authHeader()
                     },
                     data: 'and(in(ec_number,(' + ec_numbers.join(',') + ')),' + queryContext + ')&select(feature_id)&limit(25000)'
                   }), function (response) {
@@ -1507,7 +1787,7 @@ define([
           requireAuth: true,
           max: 10000,
           tooltip: 'Add selection to a new or existing group',
-          validContainerTypes: ['genome_data', 'feature_data', 'protein_data', 'transcriptomics_experiment_data', 'transcriptomics_gene_data', 'spgene_data']
+          validContainerTypes: ['genome_data', 'sequence_data', 'feature_data', 'protein_data', 'transcriptomics_experiment_data', 'transcriptomics_gene_data', 'spgene_data']
         },
         function (selection, containerWidget) {
           var dlg = new Dialog({ title: 'Add selected items to group' });
@@ -1517,7 +1797,7 @@ define([
             return;
           }
 
-          if (containerWidget.containerType == 'genome_data') {
+          if (containerWidget.containerType == 'genome_data' || containerWidget.containerType == 'sequence_data') {
             type = 'genome_group';
           } else if (containerWidget.containerType == 'feature_data' || containerWidget.containerType == 'protein_data' || containerWidget.containerType == 'transcriptomics_gene_data' || containerWidget.containerType == 'spgene_data') {
             type = 'feature_group';
@@ -1878,6 +2158,7 @@ define([
         console.error('Missing this.gridCtor in GridContainer');
         return;
       }
+      this._prepareSearchColumns(this.state);
       var state;
       if (this.state) {
         state = lang.mixin({}, this.state, { hashParams: lang.mixin({}, this.state.hashParams) });
@@ -1954,7 +2235,65 @@ define([
       // console.log('getAll Query: ', query);
     },
 
+    /**
+     * Render a join_too_broad rejection over the grid body, replacing the misleading
+     * "0 results". Returns silently for every other error so existing behaviour is
+     * unchanged -- in particular a 500-at-120s cold join must NOT say "narrow your
+     * filter", because narrowing is not what is wrong with it.
+     */
+    _onGridQueryError: function (err) {
+      if (!joinTooBroad.isJoinTooBroad(err)) { return; }
+      if (!this.grid || !this.grid.contentNode) { return; }
+
+      // Suppress the pager's "1 - 1 of 0 results", which is the misleading part.
+      if (this.grid.paginationStatusNode) {
+        this.grid.paginationStatusNode.innerHTML = '';
+      }
+
+      if (!this._joinTooBroadMessage) {
+        this._joinTooBroadMessage = new JoinTooBroadMessage();
+      }
+
+      // Reuse dgrid's own no-data slot so the message sits where the user is already
+      // looking, and so dgrid clears it on the next successful render.
+      if (this.grid.noDataNode) {
+        domConstruct.destroy(this.grid.noDataNode);
+        delete this.grid.noDataNode;
+      }
+      this.grid.noDataNode = domConstruct.create('div', {
+        className: 'dgrid-no-data'
+      }, this.grid.contentNode);
+
+      var viewTab = (this.state && this.state.hashParams && this.state.hashParams.view_tab) || null;
+      this._joinTooBroadMessage.render(this.grid.noDataNode, err, {
+        apiServer: this.apiServer || (window.App && window.App.dataAPI),
+        viewTab: viewTab
+      });
+    },
+
     listen: function () {
+
+      // A query the API refuses as too broad otherwise renders as "1 - 1 of 0 results",
+      // which is indistinguishable from a legitimate empty result -- so the user concludes
+      // their data is missing rather than that their filter is too wide. dgrid emits
+      // dgrid-error for a rejected store query; turn the join_too_broad 400 into an
+      // explanation plus drill-down. See util/joinTooBroad.js and the API contract in
+      // p3_api/Docs/CLIENT-join-too-broad.md.
+      this.grid.on('dgrid-error', lang.hitch(this, function (evt) {
+        this._onGridQueryError(evt && evt.error);
+      }));
+
+      // Re-apply a saved search's row selection once the rows exist.
+      // Selecting before render matches nothing, so this waits for
+      // dgrid-refresh-complete, and only for the first one -- a later
+      // refresh is the user changing the query, where re-imposing an old
+      // selection would be wrong.
+      this.grid.on('dgrid-refresh-complete', lang.hitch(this, function () {
+        if (this._savedSelectionRestored) return;
+        this._savedSelectionRestored = true;
+        this._restoreSavedSelection();
+      }));
+
       this.grid.on('select', lang.hitch(this, function (evt) {
 
         var sel = Object.keys(evt.selected).map(lang.hitch(this, function (rownum) {
@@ -2043,6 +2382,90 @@ define([
       }));
     },
 
+    _getInfluenzaSearchReturnUrl: function () {
+      if (!/^\/view\/(GenomeList|SequenceList|FeatureList)\//.test(window.location.pathname)) return null;
+      var id = this.state && this.state.hashParams && this.state.hashParams.influenzaSearch;
+      if (!id || !/^[a-z0-9-]+$/.test(id)) return null;
+      try {
+        var saved = JSON.parse(window.sessionStorage.getItem('bvbrc:influenza-search:' + id));
+        if (!saved || !saved.form || saved.form.version !== 1 || typeof saved.url !== 'string') return null;
+        return this._safeSearchFormUrl(saved.url);
+      } catch (error) {
+        return null;
+      }
+    },
+
+    /**
+     * Accept a search-form URL only if it is same-origin and points at a
+     * form we know how to return to.
+     *
+     * One of the two sources is a saved search, which is workspace data
+     * and can be shared, so this is a trust boundary: without the check
+     * a crafted `searchFormUrl` would be published straight to
+     * `/navigate`. Returns a path, never an absolute URL.
+     */
+    _safeSearchFormUrl: function (candidate) {
+      if (typeof candidate !== 'string' || !candidate) return null;
+      try {
+        var url = new URL(candidate, window.location.origin);
+        if (url.origin !== window.location.origin) return null;
+        if (!/^\/searches\/InfluenzaSearch\/?$/.test(url.pathname)) return null;
+        return url.pathname + url.search + url.hash;
+      } catch (error) {
+        return null;
+      }
+    },
+
+    /**
+     * Re-run the selection action bar's visibility filter without
+     * changing what is selected.
+     *
+     * `shouldShow` is only consulted inside the bar's selection setter,
+     * so an action whose visibility depends on data that arrives later
+     * (here: the saved searches) stays hidden until something else
+     * touches the selection. Re-setting the current value is the
+     * supported way to ask for a re-evaluation.
+     */
+    _refreshSelectionActions: function () {
+      var bar = this.selectionActionBar;
+      if (!bar || typeof bar.set !== 'function') return;
+      try {
+        bar.set('selection', bar.get('selection') || []);
+      } catch (e) {
+        // A cosmetic refresh must never break the restore path.
+      }
+    },
+
+    /**
+     * Where EDIT SEARCH should go.
+     *
+     * Two sources, in order of fidelity:
+     *
+     *  1. The sessionStorage record written when the form was submitted.
+     *     Per-tab and gone with the session, but it is the live path and
+     *     matches exactly what the user just ran.
+     *  2. `searchFormUrl` off the saved search being replayed. This is
+     *     what survives a reload, a new tab, or another machine.
+     *
+     * Without (2) a reloaded saved search lost the button entirely --
+     * the results were right but the criteria that produced them were
+     * neither shown nor editable.
+     */
+    _getEditSearchUrl: function () {
+      var live = this._getInfluenzaSearchReturnUrl();
+      if (live) return live;
+
+      var searchId = this.state && this.state.hashParams
+        && this.state.hashParams.savedSearch;
+      if (!searchId) return null;
+      try {
+        var search = SavedSearchManager.get(decodeURIComponent(searchId));
+        return search ? this._safeSearchFormUrl(search.searchFormUrl) : null;
+      } catch (error) {
+        return null;
+      }
+    },
+
     setupActions: function () {
       if (this.containerActionBar) {
         this.containerActions.forEach(function (a) {
@@ -2053,6 +2476,19 @@ define([
       this.selectionActions.forEach(function (a) {
         this.selectionActionBar.addAction(a[0], a[1], a[2], lang.hitch(this, a[3]), a[4], a[5]);
       }, this);
+
+      this.selectionActionBar.addAction('EditInfluenzaSearch', 'fa icon-arrow-left fa-2x', {
+        label: 'EDIT SEARCH',
+        tooltip: 'Return to Influenza Search with your original selections',
+        persistent: true,
+        validTypes: ['*'],
+        ignoreDataType: true,
+        shouldShow: lang.hitch(this, function () { return !!this._getEditSearchUrl(); })
+      }, lang.hitch(this, function () {
+        var href = this._getEditSearchUrl();
+        if (href) Topic.publish('/navigate', { href: href });
+      }), !!this._getEditSearchUrl());
+      domConstruct.place(this.selectionActionBar._actions.EditInfluenzaSearch.button, this.selectionActionBar.containerNode, 'first');
 
       // Hide the panel on a small screen
       if (window.innerWidth <= 768 && this.selectionActionBar) {

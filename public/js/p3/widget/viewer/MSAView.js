@@ -6,7 +6,7 @@ define([
   '../ActionBar', '../FilterContainerActionBar', 'phyloview/PhyloTree', '../../WorkspaceManager',
   'd3/d3', 'phyloview/TreeNavSVG', '../../util/PathJoin', 'dijit/form/Button',
   'dijit/MenuItem', 'dijit/TooltipDialog', 'dijit/popup', '../SelectionToGroup', '../PerspectiveToolTip',
-  'dijit/Dialog', '../ItemDetailPanel', 'dojo/query', 'FileSaver'
+  'dijit/Dialog', '../ItemDetailPanel', 'dojo/query', 'FileSaver', '../../auth/authHeaders', 'msa'
 ], function (
   declare, Base, on, Topic,
   domClass, ContentPane, domConstruct,
@@ -15,8 +15,8 @@ define([
   ActionBar, ContainerActionBar, PhyloTree, WorkspaceManager,
   d3, d3Tree, PathJoin, Button,
   MenuItem, TooltipDialog, popup,
-  SelectionToGroup, PerspectiveToolTipDialog, Dialog, ItemDetailPanel, query, saveAs
-) {
+  SelectionToGroup, PerspectiveToolTipDialog, Dialog, ItemDetailPanel, query, saveAs,
+  authHeader) {
 
   var schemes = [{
     name: 'Zappo',
@@ -233,9 +233,9 @@ define([
 
     onSetState: function (attr, oldVal, state) {
       this.loading = true;
-      var fileCheck = this.state.pathname.match(/path=..+?(?=&|$)/);
-      var objPath = fileCheck[0].split('=')[1];
-      var typeCheck = this.state.pathname.match(/alignType=..+?(?=&|$)/);
+      var fileCheck = this.state.pathname.match(/path=([^&]+)/);
+      var objPath = fileCheck ? decodeURIComponent(fileCheck[1]) : null;
+      var typeCheck = this.state.pathname.match(/alignType=([^&]+)/);
       if (typeCheck && typeCheck[0].split('=')[1].includes('dna')) {
         this.alignType = 'dna';
       }
@@ -289,7 +289,7 @@ define([
             headers: {
               accept: 'application/json',
               'X-Requested-With': null,
-              Authorization: (window.App.authorizationToken || '')
+              Authorization: authHeader()
             },
             handleAs: 'json'
           }).then(lang.hitch(this, function (record) {
@@ -301,7 +301,7 @@ define([
             headers: {
               accept: 'application/json',
               'X-Requested-With': null,
-              Authorization: (window.App.authorizationToken || '')
+              Authorization: authHeader()
             },
             handleAs: 'json'
           }).then(lang.hitch(this, function (record) {
@@ -318,6 +318,7 @@ define([
       var default_value = 'N/A';
       this.alt_labels = {
         gene_id: {},
+        gene: {},
         genome_id: {},
         genome_name: {},
         genbank_accessions: {},
@@ -340,6 +341,7 @@ define([
       var self = this;
       Object.keys(dataMap).forEach(lang.hitch(this, function (geneID) {
         self.alt_labels.gene_id[geneID] = geneID;
+        self.alt_labels.gene[geneID] = default_value;
         self.alt_labels.genome_id[geneID] = default_value;
         self.alt_labels.genome_name[geneID] = default_value;
         self.alt_labels.genbank_accessions[geneID] = default_value;
@@ -419,6 +421,17 @@ define([
             }
           }
         });
+       console.log('in setAltLabel this.featureData', this.featureData);
+       
+        if (Array.isArray(this.featureData) && this.featureData.length > 0) {
+          this.featureData.forEach(function (feature) {
+            if (dataMap[geneID].feature_id == feature.feature_id) {
+              if (feature.gene) {
+                self.alt_labels.gene[geneID] = feature.gene;
+              }
+            }
+          });
+        }               
       }));
       console.log('in setAltLabel this.alt_labels', this.alt_labels);
     },
@@ -485,18 +498,18 @@ define([
       var genomeList = [];
 
       var self = this;
-      if (ids[0].match(/^fig/) || ids[0].match(/CDS/)) {
+      if (ids.some(id => /^fig/.test(id))) {
         this.nodeType = 'feature';
         this.containerType = 'feature_data';
         var fetchedIds = when(xhr.post(PathJoin(window.App.dataAPI, 'genome_feature'), {
           headers: {
             accept: 'application/json',
             'X-Requested-With': null,
-            Authorization: (window.App.authorizationToken || '')
+            Authorization: authHeader()
           },
           handleAs: 'json',
           // headers: this.headers,
-          data: 'or(in(patric_id,(' +  pIDs.join(',') + ')),in(feature_id,(' + pIDs.join(',') + ')))&select(feature_id,patric_id,genome_id,genome_name,product)&limit(1000)'
+          data: 'or(in(patric_id,(' +  pIDs.join(',') + ')),in(feature_id,(' + pIDs.join(',') + ')))&select(feature_id,patric_id,genome_id,genome_name,product,gene)&limit(1000)'
         }), function (response) {
           console.log('in when response response', response);
           self.featureData = response.map(function (feature) {
@@ -510,22 +523,22 @@ define([
               seqIdIndex = seqIds[feature.feature_id] - 1;
             }
             self.idMap[seqIdIndex] = {
-              seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product
+              seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product, gene: feature.gene
             };
-            if (ids[0].match(/^fig/)) {
+            if (ids.some(id => /^fig/.test(id))) {
               self.dataMap[feature.patric_id] = {
-                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product
+                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product, gene: feature.gene
               };
               return {
-                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product
+                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product, gene: feature.gene
               };
             }
             else {
               self.dataMap[feature.feature_id] = {
-                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product
+                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product, gene: feature.gene
               };
               return {
-                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product
+                seq_id: seqIdIndex, patric_id: feature.patric_id, feature_id: feature.feature_id, genome_id: feature.genome_id, genome_name: feature.genome_name, product: feature.product, gene: feature.gene
               };
             }
           });
@@ -538,7 +551,7 @@ define([
             headers: {
               accept: 'application/json',
               'X-Requested-With': null,
-              Authorization: (window.App.authorizationToken || '')
+              Authorization: authHeader()
             },
             handleAs: 'json',
             // headers: this.headers,
@@ -583,21 +596,26 @@ define([
         console.log('feature fetchedIds ', fetchedIds);
         // console.log('feature genomes ', genomes);
       }
-      else if (ids[0].match(/\d+\.\d+/)) {
+      else if (ids.some(id => /\d+\.\d+/.test(id))) {
         this.nodeType = 'genome';
         this.containerType = 'genome_data';
         var genome_ids = [];
         console.log('ids=', ids);
 
-        if (ids[0].match(/^\d+\.\d+$/)) {
-          genome_ids = ids;
-        } else {
-          ids.forEach((id) => {
+        ids.forEach((id) => {
+          if (/^\d+\.\d+$/.test(id)) {
+            genome_ids.push(id);
+          } else {
             var myid = id.match(/.*\|(\d+\.\d+).*/);
             // console.log('id=', id);
             // console.log('myid=', myid);
-            genome_ids.push(myid[1]) });
-        }
+            if (myid && myid[1]) {
+              genome_ids.push(myid[1]);
+            } else {
+              console.warn('Could not extract a genome ID from sequence identifier:', id);
+            }
+          }
+        });
         // console.log('genome_ids=', genome_ids);
         var q = 'in(genome_id,(' + genome_ids.join(',') + '))&select(genome_id,genome_name,genbank_accessions,species,strain,geographic_group,isolation_country,host_group,host_common_name,collection_year,subtype,lineage,clade,h1_clade_global,h1_clade_us,h3_clade,h5_clade)&limit(25000)';
         // console.log('q =', q);
@@ -606,7 +624,7 @@ define([
           headers: {
             accept: 'application/json',
             'X-Requested-With': null,
-            Authorization: (window.App.authorizationToken || '')
+            Authorization: authHeader()
           },
           handleAs: 'json',
           data: q
@@ -618,15 +636,16 @@ define([
             var keys = Object.keys(seqIds);
             // console.log('in when response keys', keys);
 
-            if (keys[0].match(/^\d+\.\d+$/)) {
+            if (seqIds[genome.genome_id] > 0) {
               seqIdIndex = seqIds[genome.genome_id] - 1;
             } else {
-              for (var i = 0; i < keys.length; i++) {
+              for(var i = 0; i < keys.length; i++) {
                 var mykey = keys[i].match(/.*\|(\d+\.\d+).*/);
                 // console.log('in when response genome.genome_id, keys, mykey', genome.genome_id, keys[i], mykey);
-                if (genome.genome_id == mykey[1]) {
+                if (mykey && genome.genome_id == mykey[1]) {
                   // console.log('in when response mykey', mykey[1]);
                   seqIdIndex = seqIds[keys[i]] - 1;
+                  break;
                 }
               }
             }
@@ -786,6 +805,7 @@ define([
       console.log('msaDiv= ', msaDiv);
       var idMenuDivs = [];
       idMenuDivs.push('<div class="wsActionTooltip" rel="gene_id">Gene ID</div>');
+      idMenuDivs.push('<div class="wsActionTooltip" rel="gene">Gene Name</div>');
       idMenuDivs.push('<div class="wsActionTooltip" rel="genome_name">Genome Name</div>');
       idMenuDivs.push('<div class="wsActionTooltip" rel="genome_id">Genome ID</div>');
       idMenuDivs.push('<div class="wsActionTooltip" rel="genbank_accessions">Accession</div>');
@@ -846,12 +866,7 @@ define([
           if (s.name.match(/^\d+\.\d+$/) || s.name.match(/^fig/)) {
             s.name = label[s.name];
             // console.log('idMenu match genome id or fig s.name=', s.name);
-          } else {
-            var myid = s.name.match(/.*\|(\d+\.\d+).*/);
-            // console.log('idMenu match accn id ', myid);
-            s.name = label[myid[1]];
-            // console.log('idMenu s.name=   myid= ', s.name, myid[1]);
-          }
+          } 
         }));
         console.log('msa_models2= ', msa_models2);
 

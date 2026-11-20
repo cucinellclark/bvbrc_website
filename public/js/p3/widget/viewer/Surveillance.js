@@ -1,12 +1,12 @@
 define([
   'dojo/_base/declare', './TabViewerBase', 'dojo/on',
   'dojo/dom-class', 'dijit/layout/ContentPane', 'dojo/dom-construct',
-  '../PageGrid', '../formatter', '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../DataItemFormatter'
+  '../PageGrid', '../formatter', '../../util/PathJoin', 'dojo/request', 'dojo/_base/lang', '../DataItemFormatter', '../../auth/authHeaders'
 ], function (
   declare, TabViewerBase, on,
   domClass, ContentPane, domConstruct,
-  Grid, formatter, PathJoin, xhr, lang, DataItemFormatter
-) {
+  Grid, formatter, PathJoin, xhr, lang, DataItemFormatter,
+  authHeader) {
   return declare([TabViewerBase], {
     baseClass: 'Surveillance',
     disabled: false,
@@ -39,7 +39,7 @@ define([
       if (!experiment) {
         return;
       }
-      this.queryNode.innerHTML = experiment.sample_identifier + ' | ' + experiment.host_common_name + ' | ' + experiment.collection_country;
+      this.queryNode.textContent = experiment.sample_identifier + ' | ' + experiment.host_common_name + ' | ' + experiment.collection_country;
     },
 
     onSetState: function (attr, oldVal, state) {
@@ -134,7 +134,7 @@ define([
         headers: {
           accept: 'application/json',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         handleAs: 'json'
       }).then(lang.hitch(this, function (experiments) {

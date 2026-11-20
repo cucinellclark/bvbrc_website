@@ -23,13 +23,39 @@ const defaults = {
   userServiceURL: '',
   'copilotApiURL': 'https://www.bv-brc.org/services/copilot-api/copilot-api/chatbrc',
   'copilotDbURL': 'https://www.bv-brc.org/services/copilot-api/copilot-api/db',
+  'workflow_url': 'https://dev-7.bv-brc.org/api/v1',
   'copilotEnablePublications': false,
   'copilotEnableEnhancePrompt': false,
   'copilotEnableShowPromptDetails': false,
+  'copilotEnableModelSelector': false,
+  'copilotEnableRagSelector': false,
   localStorageCheckInterval: 86400,
+  cartoBasemapApiKey: '',
   enableDevTools: false,
+  // Retry Data API 429/503 responses with backoff, per BV-BRC-API
+  // Docs/CLIENT-429.md. Off by default: enabling it routes all dojo/request
+  // traffic through p3/util/throttledRequest, so it wants a soak on a
+  // deployment before being turned on everywhere.
+  enableThrottleRetry: false,
+  // Workspace folder holding the shipped FASTA header format presets (NCBI,
+  // GISAID, ...) offered in the download wizard's FASTA options step. One
+  // JSON file per preset, so a curator can add a format without a release.
+  //
+  // Empty by default: a deployment that has not created the folder simply
+  // shows no presets, and users keep their own saved formats. The folder is
+  // read with Workspace.ls, which needs no token for a public path, so
+  // presets are available to signed-out users too.
+  //
+  // Note that ls on a nonexistent path returns an empty result rather than an
+  // error, so a typo here degrades silently -- the client logs a warning when
+  // a configured path yields nothing.
+  fastaFormatPresetsPath: '',
   reportProblemEmailAddress: 'help@bv-brc.org',
   sequenceSubmissionNotificationEmailAddress: ['gbsubmit@bvbrc.org'],
+  // Folder paths (relative to workspace root) to exclude from the output folder dropdown selector
+  // These system folders should not be used as output destinations
+  // Paths are matched from the start of the directory portion (e.g., '/Genome Groups' excludes /user/home/Genome Groups)
+  workspaceSelectorExcludeFolders: ['/CopilotDownloads'],
   'email': {
     'localSendmail': false,
     'defaultFrom': 'BV-BRC <do-not-reply@bv-brc.org>',

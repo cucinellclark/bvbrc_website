@@ -1,12 +1,12 @@
 define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/when', 'dojo/request', 'dojo/dom-construct',
   'dijit/dijit', 'dijit/layout/ContentPane', 'dojo/_base/Deferred',
-  './Base', '../../util/PathJoin', '../SubsystemMapContainer', 'dojo/topic'
+  './Base', '../../util/PathJoin', '../SubsystemMapContainer', 'dojo/topic', '../../auth/authHeaders'
 ], function (
   declare, lang, when, request, domConstruct,
   dijit, ContentPane, Deferred,
-  ViewerBase, PathJoin, SubsystemMapContainer, Topic
-) {
+  ViewerBase, PathJoin, SubsystemMapContainer, Topic,
+  authHeader) {
   return declare([ViewerBase], {
     disabled: false,
     query: null,
@@ -37,7 +37,7 @@ define([
           Accept: 'application/json',
           'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
           'X-Requested-With': null,
-          Authorization: (window.App.authorizationToken || '')
+          Authorization: authHeader()
         },
         data: query
       }).then(function (response) {
@@ -87,7 +87,7 @@ define([
           Accept: 'application/json',
           'Content-Type': 'application/solrquery+x-www-form-urlencoded',
           'X-Requested-With': null,
-          Authorization: window.App.authorizationToken
+          Authorization: authHeader()
         },
         data: ref_query
       }), function (res) {
@@ -172,7 +172,7 @@ define([
           Accept: 'application/solr+json',
           'Content-Type': 'application/solrquery+x-www-form-urlencoded',
           'X-Requested-With': null,
-          Authorization: window.App.authorizationToken
+          Authorization: authHeader()
         },
         data: query
       }), function (response) {
@@ -182,18 +182,19 @@ define([
         this.subclass = response.response.docs[0].subclass;
         this.subsystemName = response.response.docs[0].subsystem_name;
 
-        var headerString = 'Subsystem View <br>';
+        // Build header text safely
+        var headerParts = ['Subsystem View'];
 
         if (this.superclass !== '') {
-          headerString += this.superclass + ' » ';
+          headerParts.push(this.superclass);
         }
 
         if (this.subsystemClass !== '') {
-          headerString += this.subsystemClass + ' » ';
+          headerParts.push(this.subsystemClass);
         }
 
         if (this.subclass !== '') {
-          headerString += this.subclass + ' » ';
+          headerParts.push(this.subclass);
         }
 
 
@@ -213,8 +214,18 @@ define([
           geneInfo += ' (' + self.state.genome_name + ')';
         }
 
-        $('#subsystemheatmap').append('<div id="subsystemheatmapheader"></div>');
-        $('#subsystemheatmapheader').html( headerString + '<span style="color:#76a72d;font-size: 1.1em;font-weight: bold">' + this.subsystemName + geneInfo + '</span>');
+        // Build header safely using DOM construction
+        var $header = $('<div id="subsystemheatmapheader"></div>');
+        $header.text(headerParts.join(' » '));
+        $header.append('<br>');
+        $header.append(
+          $('<span>').css({
+            'color': '#76a72d',
+            'font-size': '1.1em',
+            'font-weight': 'bold'
+          }).text(this.subsystemName + geneInfo)
+        );
+        $('#subsystemheatmap').append($header);
 
         // Todo(nc): this doesn't seem to work?  Let's remove it?
         when(self.getSubsystemDescription(self.state.subsystem_id), function (data) {

@@ -2,13 +2,13 @@ define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/_base/Deferred',
   'dojo/request', 'dojo/when', 'dojo/Stateful', 'dojo/topic', 'dojo/promise/all',
   'dojo/store/Memory', 'dojo/store/util/QueryResults',
-  './ArrangeableMemoryStore', '../WorkspaceManager', './HeatmapDataTypes'
+  './ArrangeableMemoryStore', '../WorkspaceManager', './HeatmapDataTypes', '../auth/authHeaders'
 ], function (
   declare, lang, Deferred,
   request, when, Stateful, Topic, All,
   Memory, QueryResults,
-  ArrangeableMemoryStore, WorkspaceManager, HeatmapDataTypes
-) {
+  ArrangeableMemoryStore, WorkspaceManager, HeatmapDataTypes,
+  authHeader) {
 
   var tgStateDefault = {
     heatmapAxis: '',
@@ -271,10 +271,14 @@ define([
       var wsExpIds,
         wsComparisonIds;
       if (wsExperiments.length > 0) {
-        wsExpIds = wsExperiments[0].replace('wsExpId=', '').split(',');
+        wsExpIds = wsExperiments[0].replace('wsExpId=', '').split(',').map(function(id) {
+          return decodeURIComponent(id);
+        });
       }
       if (wsComparisons.length > 0) {
-        wsComparisonIds = wsComparisons[0].replace('wsComparisonId=', '').split(',');
+        wsComparisonIds = wsComparisons[0].replace('wsComparisonId=', '').split(',').map(function(id) {
+          return decodeURIComponent(id);
+        });
       }
 
       // console.log(this.state.search, "wsExpIds: ", wsExpIds, "wsComparisonIds: ", wsComparisonIds);
@@ -322,7 +326,7 @@ define([
             Accept: 'application/json',
             'Content-Type': 'application/rqlquery+x-www-form-urlencoded',
             'X-Requested-With': null,
-            Authorization: (window.App.authorizationToken || '')
+            Authorization: authHeader()
           },
           data: query + '&select(eid,pid,expname,expmean,timepoint,mutant,strain,condition)&limit(99999)'
         }), function (results) {

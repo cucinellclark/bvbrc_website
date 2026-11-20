@@ -1,4 +1,4 @@
-<div>
+<div style="height: 100%; min-height: 400px; position: relative;">
     <style type="text/css">
         #search_options fieldset {
             height: auto !important;
@@ -29,15 +29,34 @@
             border-image: initial;
         }
 
-        .size {
+        .OutbreaksPhylogenyTreeViewer .size {
             height: 100%;
             width: 100%;
+            min-height: 400px;
+        }
+
+        .phyloLoading {
+          position: absolute;
+          top: 10px;
+          left: 10px;
+          z-index: 9999;
+
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+
+          padding: 6px 10px;
+          border: 1px solid rgba(0,0,0,0.15);
+          border-radius: 8px;
         }
     </style>
-
+    <div class="phyloLoading" data-dojo-attach-point="loadingNode" style="display:none;">
+        <i class="fa icon-spinner fa-spin"></i>
+        <div class="phyloLoadingBox">Loading tree…</div>
+    </div>
     <div class="size archaeopteryxClass">
-        <div id='phylogramOutbreak-${id}'></div>
-        <div id="controls-${id}-0" class="ui-widget-content"></div>
-        <div id="controls-${id}-1" class="ui-widget-content"></div>
+        <div id='phylogramOutbreak-${id}' class="size" data-dojo-attach-point="phylogramNode"></div>
+        <div id="controls-${id}-0" class="ui-widget-content phylogram-outbreak-controls" style="display:none;"></div>
+        <div id="controls-${id}-1" class="ui-widget-content phylogram-outbreak-controls" style="display:none;"></div>
     </div>
 </div>

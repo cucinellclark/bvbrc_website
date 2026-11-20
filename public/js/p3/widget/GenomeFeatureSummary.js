@@ -16,7 +16,11 @@ define([
     dataModel: 'genome_feature',
     query: '',
     view: 'table',
-    baseQuery: '&limit(1)&in(annotation,(PATRIC,RefSeq))&ne(feature_type,source)&facet((pivot,(annotation,feature_type)),(mincount,0))',
+    // (method,enum) hints Solr to use the enum faceting method on the low-cardinality
+    // annotation/feature_type pivot fields. Output is byte-identical to the default; it
+    // avoids the pathological cost the term-enum method would incur on a high-cardinality
+    // text field (do NOT copy this onto a free-text facet like product).
+    baseQuery: '&limit(1)&in(annotation,(PATRIC,RefSeq))&ne(feature_type,source)&facet((pivot,(annotation,feature_type)),(mincount,0),(method,enum))',
     columns: [{
       label: ' ',
       field: 'feature_type'
@@ -24,13 +28,31 @@ define([
       label: 'BV-BRC',
       field: 'PATRIC',
       renderCell: function (obj, val, node) {
-        node.innerHTML = obj.PATRIC ? ('<a href="#view_tab=features&filter=and(eq(feature_type,' + obj.feature_type + '),eq(annotation,PATRIC))">' + obj.PATRIC + '</a>') : '0';
+        if (obj.PATRIC) {
+          var link = domConstruct.create('a', {
+            href: '#view_tab=features&filter=and(eq(feature_type,' + obj.feature_type + '),eq(annotation,PATRIC))',
+            target: '_blank',
+            textContent: obj.PATRIC
+          });
+          domConstruct.place(link, node, 'only');
+        } else {
+          node.textContent = '0';
+        }
       }
     }, {
       label: 'GenBank / RefSeq',
       field: 'RefSeq',
       renderCell: function (obj, val, node) {
-        node.innerHTML = obj.RefSeq ? ('<a href="#view_tab=features&filter=and(eq(feature_type,' + obj.feature_type + '),eq(annotation,RefSeq))">' + obj.RefSeq + '</a>') : '0';
+        if (obj.RefSeq) {
+          var link = domConstruct.create('a', {
+            href: '#view_tab=features&filter=and(eq(feature_type,' + obj.feature_type + '),eq(annotation,RefSeq))',
+            target: '_blank',
+            textContent: obj.RefSeq
+          });
+          domConstruct.place(link, node, 'only');
+        } else {
+          node.textContent = '0';
+        }
       }
     }],
     processData: function (data) {
@@ -55,7 +77,7 @@ define([
       var values = Object.keys(values);
 
       values.forEach(function (val, idx) {
-        this._chartLabels.push({ text: val, value: idx + 1 });
+        this._chartLabels.push({ text: val, value: idx });
       }, this);
 
       data.forEach(function (summary) {
@@ -104,7 +126,8 @@ define([
             animate: { duration: 1000, easing: easing.linear }
           })
           .addAxis('x', {
-            majorLabels: false,
+            majorLabels: true,
+            majorTicks: true,
             minorTicks: false,
             minorLabels: false,
             microTicks: false,

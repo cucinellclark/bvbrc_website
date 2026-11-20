@@ -34,6 +34,8 @@ define([], function () {
         'MetagenomeBinning': 'MetagenomicBinning',
         'MetagenomicReadMapping': 'MetagenomicReadMapping',
         'MSA': 'MSA',
+        'PredictStructure': 'PredictStructure',
+        'StabiliNNator': 'StabiliNNator',
         'CodonTree': 'PhylogeneticTree',
         'PrimerDesign': 'PrimerDesign',
         'RNASeq': 'Rnaseq',
@@ -44,7 +46,10 @@ define([], function () {
         'TnSeq': 'Tnseq',
         'TreeSort': 'TreeSort',
         'Variation': 'Variation',
-        'ViralAssembly': 'ViralAssembly'
+        'ViralAssembly': 'ViralAssembly',
+        'CoreGenomeMLST': 'CoreGenomeMLST',
+        'WholeGenomeSNPAnalysis': 'WholeGenomeSNPAnalysis',
+        'MobileElementDetection': 'MobileElementDetection'
       };
 
       // TODO: addin modal parameter
