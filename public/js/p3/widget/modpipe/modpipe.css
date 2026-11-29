@@ -235,3 +235,10 @@
 .mpHeadRun.dijitButtonDisabled .dijitButtonNode { background: #9bbf9d !important; }
 .mpBackToSetup { display: inline-block; margin: 2px 0 6px; font-weight: 600; }
 .mpServiceNote { color: #6a4c93; }
+/* inspector panel switch (run setup | service form) */
+.mpPanelTabs { display: flex; gap: 4px; margin: 0 0 6px; border-bottom: 1px solid #d5d8dc; }
+.mpPanelTab { padding: 4px 10px; cursor: pointer; color: #555; border: 1px solid transparent; border-bottom: none;
+  border-radius: 4px 4px 0 0; font-size: 12px; }
+.mpPanelTab:hover { background: #eef2f6; }
+.mpPanelTabOn { background: #fff; border-color: #d5d8dc; color: #2a3f54; font-weight: 600; margin-bottom: -1px; }
+.mpHeadService .dijitButtonNode { color: #6a4c93 !important; font-weight: 600; }

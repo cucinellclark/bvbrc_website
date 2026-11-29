@@ -6,19 +6,23 @@
  *
  * Views (tabs):
  *  - Pipelines: curated templates as cards, the user's saved pipelines, a blank pipeline, recent runs.
- *  - Build: the graph editor (../modpipe/GraphEditor, embedded) with the run-setup panel (../modpipe/RunSetup) in its
- *    inspector when nothing is selected: inputs, options, results folder + run name, live check, Run.
+ *  - Build: the graph editor (../modpipe/GraphEditor, embedded); with nothing selected its inspector shows either the
+ *    run-setup panel (../modpipe/RunSetup: inputs, options, results folder + run name, live check, Run) or the
+ *    service form panel (../modpipe/ServiceForm: what a saved service's form shows, Save service).
+ *    Services (CREATE_A_SERVICE_PLAN.md) are versioned workspace folders saved through POST /api/services.
  *  - Runs: the user's runs with per-step state, logs and outputs (../modpipe/RunsView).
  * Design notes: ModularService docs/UI.md "Workbench".
  */
 define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/_base/array', 'dojo/on', 'dojo/dom-class', 'dojo/dom-construct',
   'dojo/request', 'dojo/Deferred', 'dojo/dom-geometry', 'dijit/_WidgetBase', 'dijit/form/Button', 'dijit/form/SimpleTextarea', 'dijit/Dialog',
-  '../modpipe/GraphEditor', '../modpipe/RunSetup', '../modpipe/RunsView', '../modpipe/SourceEditor'
+  '../modpipe/GraphEditor', '../modpipe/RunSetup', '../modpipe/RunsView', '../modpipe/SourceEditor', '../modpipe/ServiceForm',
+  '../../WorkspaceManager'
 ], function (
   declare, lang, array, on, domClass, domConstruct,
   xhr, Deferred, domGeometry, _WidgetBase, Button, SimpleTextarea, Dialog,
-  GraphEditor, RunSetup, RunsView, SourceEditor
+  GraphEditor, RunSetup, RunsView, SourceEditor, ServiceForm,
+  WorkspaceManager
 ) {
   var esc = SourceEditor.esc;
   var VIEWS = [['pipelines', 'Pipelines'], ['build', 'Build'], ['runs', 'Runs']];
@@ -37,6 +41,8 @@ define([
     setup: null,              // run-setup values kept across panel re-renders {folder, runName}
     backend: null,
     editing: false,
+    service: null,            // the service being edited (newService/loadService), null for a plain pipeline
+    panelMode: 'run',         // what the inspector shows with nothing selected: 'run' (run setup) or 'service'
 
     // ------------------------------------------------------------------ API
 
@@ -202,6 +208,10 @@ define([
         }));
       }));
 
+      domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Your services <span class="mpMuted" style="font-weight:normal">(home/services)</span>' }, n);
+      this.servicesNode = domConstruct.create('div', { 'class': 'mpRows', innerHTML: '<div class="mpRowItem mpMuted">loading...</div>' }, n);
+      this.renderServices();
+
       domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Your pipelines <span class="mpMuted" style="font-weight:normal">(home/pipeline)</span>' }, n);
       this.mineNode = domConstruct.create('div', { 'class': 'mpRows', innerHTML: '<div class="mpRowItem mpMuted">loading...</div>' }, n);
       this.renderMine();
@@ -247,6 +257,51 @@ define([
       });
     },
 
+    servicesFolder: function () { return '/' + this.userId() + '/home/services'; },
+
+    defaultServiceFolder: function (label) { return this.servicesFolder() + '/' + ServiceForm.slug(label || 'service'); },
+
+    /* The user's services: the folders in home/services that hold a service.json, newest first. */
+    listServices: function () {
+      var f = this.servicesFolder();
+      return WorkspaceManager.getObject(f, true).then(function () {
+        return WorkspaceManager.getFolderContents(f).then(function (rows) {
+          var dirs = array.filter(rows || [], function (r) { return r.type === 'folder'; });
+          return Promise.all(array.map(dirs, function (r) {
+            return WorkspaceManager.getObject(r.path.replace(/\/+$/, '') + '/service.json').then(function (res) {
+              var d = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+              return d && d.schema === 'modpipe/service/v1' ? { path: r.path.replace(/\/+$/, ''), doc: d } : null;
+            }, function () { return null; });
+          })).then(function (list) {
+            return array.filter(list, function (x) { return x; })
+              .sort(function (a, b) { return (b.doc.updated || '') < (a.doc.updated || '') ? -1 : 1; });
+          });
+        });
+      }, function () { return []; });
+    },
+
+    renderServices: function () {
+      var node = this.servicesNode;
+      if (!node) { return; }
+      this.listServices().then(lang.hitch(this, function (list) {
+        domConstruct.empty(node);
+        if (!list.length) {
+          domConstruct.create('div', { 'class': 'mpRowItem mpMuted', innerHTML: 'None yet. In Build, "Save service" puts services here.' }, node);
+          return;
+        }
+        list.slice(0, 12).forEach(lang.hitch(this, function (x) {
+          var it = domConstruct.create('div', { 'class': 'mpRowItem', title: x.path, innerHTML:
+            '<b>' + esc(x.doc.label) + '</b> <span class="mpMuted">v' + esc(x.doc.version) + ' &middot; ' +
+            esc(array.map(x.doc.pipeline && x.doc.pipeline.steps ? Object.keys(x.doc.pipeline.steps) : [], function (k) {
+              return x.doc.pipeline.steps[k].module; }).join(' → ')) + ' &middot; ' +
+            esc(String(x.doc.updated || '').replace('T', ' ').replace(/[+Z].*$/, '')) + '</span>' }, node);
+          on(it, 'click', lang.hitch(this, 'openService', x.path));
+        }));
+      }), function (err) {
+        node.innerHTML = '<div class="mpRowItem mpMuted">' + esc((err && (err.error || err.message)) || 'could not list your services') + '</div>';
+      });
+    },
+
     renderRecent: function () {
       var node = this.recentNode;
       if (!node || !this.signedIn()) { return; }
@@ -287,6 +342,8 @@ define([
         self.editBtn = new Button({ label: 'Edit steps', title: 'Show the tool palette to add, remove and rewire steps',
           onClick: function () { self.setEditing(!self.editing); } });
         self.editBtn.placeAt(head);
+        new Button({ label: 'Save service', 'class': 'mpHeadService', title: 'Save as a service with its own form (home/services); each save is a new version',
+          onClick: lang.hitch(self, 'onHeadSaveService') }).placeAt(head);
         new Button({ label: 'Save', title: 'Save to your workspace (home/pipeline by default)', onClick: function () {
           if (self.graph.savedPath()) { self.graph.saveInPlace(); } else { self.graph.saveToWorkspace(); }
         } }).placeAt(head);
@@ -329,9 +386,11 @@ define([
     _renderBuildHead: function () {
       if (!this.graph) { return; }
       var p = this.graph.model.p;
-      this.nameNode.innerHTML = esc(p.name || 'Untitled pipeline');
+      var sv = this.service;
+      this.nameNode.innerHTML = esc(sv && sv.path ? sv.label : (p.name || 'Untitled pipeline'));
       var o = this.origin || {};
-      this.originNode.innerHTML = o.kind === 'template' ? 'from curated pipeline &ldquo;' + esc(o.label) + '&rdquo;'
+      this.originNode.innerHTML = sv && sv.path ? 'service, version ' + esc(sv.version) + ' &middot; ' + esc(sv.path)
+        : o.kind === 'template' ? 'from curated pipeline &ldquo;' + esc(o.label) + '&rdquo;'
         : o.kind === 'saved' ? esc(o.label)
           : o.kind === 'run' ? 'from run ' + esc(o.label) : o.kind === 'blank' ? 'new pipeline' : '';
     },
@@ -344,6 +403,9 @@ define([
         self.origin = origin;
         self.check = null;
         self._setupState = null;
+        self.service = null;
+        self.serviceMessage = null;
+        self.panelMode = 'run';
         return load(g).then(function (x) {
           self.setup.runName = RunSetup.defaultRunName(g.model.p.name);
           self.setEditing(!!editing);
@@ -365,6 +427,129 @@ define([
 
     openSaved: function (path) {
       return this._openIn({ kind: 'saved', label: path }, function (g) { return g.openWorkspacePipeline(path); });
+    },
+
+    /* Open a saved service in Build, with the service form panel showing. */
+    openService: function (path) {
+      var self = this;
+      return WorkspaceManager.getObject(path + '/service.json').then(function (res) {
+        var d = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+        if (!d || d.schema !== 'modpipe/service/v1') { throw new Error('not a modpipe service'); }
+        return self._openIn({ kind: 'service', label: path }, function (g) {
+          var p = JSON.parse(JSON.stringify(d.pipeline));
+          var form = d.form || {};
+          p.ui = p.ui || {};
+          p.ui.expose = array.map(form.options || [], function (o) { return o.key; });
+          p.ui.disabled = array.map(array.filter(form.optional_steps || [], function (o) { return o['default'] === false; }),
+            function (o) { return o.step; });
+          g.model.load(p);
+          g._savedPath = null;
+          if (!p.ui.positions || !Object.keys(p.ui.positions).length) { g.autoLayout(true); }
+          return resolved();
+        }).then(function () {
+          self.loadService(d, path);
+          self.panelMode = 'service';
+          self._renderBuildHead();
+          self.graph.select(null);
+        });
+      }).then(null, function (e) {
+        if (self.graph) { self.graph.flash('Could not open ' + path + ': ' + ((e && (e.message || e.error)) || e)); }
+        throw e;
+      });
+    },
+
+    /* Service state for the service form panel. */
+    newService: function () {
+      var p = this.graph.model.p;
+      this.service = { id: null, label: p.name || '', description: p.description || '', path: null, version: 0, folder: null,
+        labels: { inputs: {}, help: {}, options: {}, steps: {} } };
+      this.service.folder = this.defaultServiceFolder(this.service.label);
+      return this.service;
+    },
+
+    loadService: function (doc, path) {
+      var L = { inputs: {}, help: {}, options: {}, steps: {} };
+      var form = doc.form || {};
+      array.forEach(form.inputs || [], function (i) { L.inputs[i.input] = i.label; L.help[i.input] = i.help || ''; });
+      array.forEach(form.options || [], function (o) { L.options[o.key] = o.label; });
+      array.forEach(form.optional_steps || [], function (o) { L.steps[o.step] = o.label; });
+      this.service = { id: doc.id, label: doc.label, description: doc.description || '', path: path, version: doc.version,
+        chat_session_id: doc.chat_session_id || null, folder: path, labels: L };
+      this.serviceMessage = null;
+      return this.service;
+    },
+
+    /* {ready, reason, errors}: the rule for Save service. Input data is not part of a service (the form asks
+       for it), so the check's input problems don't count; the server checks the rest again on save. */
+    serviceReadiness: function () {
+      var s = this.service;
+      var c = this.check;
+      if (!s) { return { ready: false, reason: '' }; }
+      if (!String(s.label || '').trim()) { return { ready: false, reason: 'give the service a name' }; }
+      if (!s.path && !new RegExp('^/[^/]+(/[A-Za-z0-9 _.@()+,-]+)+$').test(String(s.folder || '').replace(/\/+$/, ''))) {
+        return { ready: false, reason: 'choose a valid workspace folder' };
+      }
+      if (!c || c.pending) { return { ready: false, reason: 'checking...' }; }
+      if (c.empty) { return { ready: false, reason: 'add steps first' }; }
+      if (c.error) { return { ready: false, reason: 'check failed: ' + c.error }; }
+      var errs = array.filter(c.issues || [], function (i) { return i.severity === 'error' && !/^inputs\./.test(i.where || ''); });
+      if (errs.length) { return { ready: false, reason: errs.length + ' problem' + (errs.length === 1 ? '' : 's') + ' to fix', errors: errs }; }
+      return { ready: true, reason: 'ready' };
+    },
+
+    onHeadSaveService: function () {
+      if (!this.service) { this.newService(); }
+      if (this.panelMode !== 'service' || this.graph.sel) {
+        this.panelMode = 'service';
+        this.graph.select(null);
+        this.rerenderPanel();
+        if (!this.service.path) { return; }       // first save: name and folder are on the panel
+      }
+      var r = this.serviceReadiness();
+      if (!r.ready) { this.graph.flash('Before saving: ' + r.reason); return; }
+      this.saveService();
+    },
+
+    /* POST /api/services. baseVersion overrides the version this save replaces (after a conflict). */
+    saveService: function (baseVersion) {
+      var self = this;
+      var s = this.service;
+      if (!s || this._savingService) { return null; }
+      var body = { service: ServiceForm.build(this, this.graph), folder: (s.path || s.folder || '').replace(/\/+$/, '') };
+      var bv = baseVersion !== undefined ? baseVersion : (s.path ? s.version : undefined);
+      if (bv !== undefined) { body.base_version = bv; }
+      this._savingService = true;
+      this.serviceMessage = null;
+      this._updateServicePanel();
+      return this.api('POST', '/api/services', body).then(function (res) {
+        self._savingService = false;
+        s.path = res.path;
+        s.version = res.version;
+        s.id = res.service.id;
+        s.folder = res.path;
+        self.origin = { kind: 'service', label: res.path };
+        self.serviceMessage = { ok: true, text: 'Saved version ' + res.version + '.' };
+        self._renderBuildHead();
+        self.rerenderPanel();
+        self.graph.flash('Saved ' + s.label + ', version ' + res.version, true);
+        if (self.servicesNode) { self.renderServices(); }
+        return res;
+      }, function (err) {
+        self._savingService = false;
+        var conflict = err && err.current_version !== undefined && /saved elsewhere|already holds/.test(err.error || '') ? err.current_version : null;
+        self.serviceMessage = { ok: false, text: (err && err.error) || 'save failed', errors: (err && err.errors) || [], conflict: conflict };
+        self._updateServicePanel();
+        throw err;
+      });
+    },
+
+    _updateServicePanel: function () {
+      if (this._panel && this._panel.mode === 'service' && this._panel.ui.alive()) { this._panel.ui.updateCheck(this.check); }
+    },
+
+    /* Redraw the inspector's no-selection panel (after a change it shows, e.g. an option added). */
+    rerenderPanel: function () {
+      if (this.graph && !this.graph.sel) { this.graph.renderInspector(); }
     },
 
     openBlank: function () {
@@ -412,12 +597,31 @@ define([
     // ------------------------------------------------------------------ run setup (in the inspector)
 
     renderRunSetup: function (node, graph) {
-      this._setupPanel = RunSetup.render(this, graph, node);
+      var self = this;
+      var tabs = domConstruct.create('div', { 'class': 'mpPanelTabs' }, node);
+      array.forEach([['run', 'Run setup'], ['service', 'Service form']], function (t) {
+        var el = domConstruct.create('span', { 'class': 'mpPanelTab' + (self.panelMode === t[0] ? ' mpPanelTabOn' : ''), innerHTML: t[1] }, tabs);
+        on(el, 'click', function () {
+          if (self.panelMode === t[0]) { return; }
+          self.panelMode = t[0];
+          self.rerenderPanel();
+        });
+      });
+      var host = domConstruct.create('div', {}, node);
+      this._setupPanel = null;
+      if (this.panelMode === 'service') {
+        if (!this.service) { this.newService(); }
+        this._panel = { mode: 'service', ui: ServiceForm.render(this, graph, host) };
+      } else {
+        this._setupPanel = RunSetup.render(this, graph, host);
+        this._panel = { mode: 'run', ui: this._setupPanel };
+      }
     },
 
     onCheck: function (res) {
       this.check = res;
       if (this._setupPanel && this._setupPanel.alive()) { this._setupPanel.updateCheck(res); }
+      this._updateServicePanel();
       this.updateRunBar();
     },
 

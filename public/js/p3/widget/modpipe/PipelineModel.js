@@ -507,6 +507,19 @@
       }, 'param.' + sid + '.' + pid);
     },
 
+    /* The parameters shown on the run setup and on a saved service's form (ui.expose: "<step>.params.<id>"). */
+    setExpose: function (keys) {
+      var steps = this.p.steps;
+      var clean = [];
+      (keys || []).forEach(function (k) {
+        var m = /^([^.]+)\.params\.([A-Za-z0-9_]+)$/.exec(k);
+        if (m && steps[m[1]] && clean.indexOf(k) < 0) { clean.push(k); }
+      });
+      this._edit('setExpose', function () {
+        if (clean.length) { this.p.ui.expose = clean; } else { delete this.p.ui.expose; }
+      });
+    },
+
     setDisabled: function (sid, disabled) {
       this._edit('setDisabled', function () {
         var d = (this.p.ui.disabled || []).filter(function (s) { return s !== sid; });

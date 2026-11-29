@@ -143,5 +143,23 @@ test('new nodes are moved off existing ones (create pipeline input twice for one
   assert.strictEqual(PipelineModel.avoidOverlap(m, 'step:' + s, size), false);   // already clear: not moved
 });
 
+test('setExpose keeps valid keys once, follows renames and removals, and undoes', function () {
+  var tp = fx.templates.align_and_tree;
+  if (!tp) { return; }
+  var m = new PipelineModel(cat);
+  m.load(tp);
+  m.setExpose(['align.params.strategy', 'align.params.strategy', 'ghost.params.x', 'not a key']);
+  assert.deepStrictEqual(m.p.ui.expose, ['align.params.strategy']);
+  m.setExpose(['align.params.strategy', 'tree.params.model']);
+  m.renameStep('tree', 'phylo');
+  assert.deepStrictEqual(m.p.ui.expose, ['align.params.strategy', 'phylo.params.model']);
+  m.removeStep('phylo');
+  assert.deepStrictEqual(m.p.ui.expose, ['align.params.strategy']);
+  m.setExpose([]);
+  assert.strictEqual(m.p.ui.expose, undefined);
+  m.undo();
+  assert.deepStrictEqual(m.p.ui.expose, ['align.params.strategy']);
+});
+
 console.log(failures ? failures + ' FAILED' : 'all passed');
 process.exit(failures ? 1 : 0);
