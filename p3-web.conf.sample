@@ -10,5 +10,5 @@
   "cartoBasemapApiKey": "",
   "enableThrottleRetry": false,
   "fastaFormatPresetsPath": "",
-  "modularPipelineServiceURL": "http://localhost:8765"
+  "modularPipelineServiceURL": "http://ash.cels.anl.gov:12003"
 }

@@ -2,7 +2,7 @@
  * Modular Pipeline (prototype) workbench: a full-width page (not an AppBase service form) for building and running
  * modpipe pipelines through the prototype modpipe API (ModularService `bin/modpipe serve --backend gowe`), which
  * compiles each pipeline into a GoWe workflow: one ModularStep job per step, results in one folder per run.
- * The API URL comes from p3-web.conf `modularPipelineServiceURL` (default http://localhost:8765).
+ * The API URL comes from p3-web.conf `modularPipelineServiceURL` (default http://ash.cels.anl.gov:12003, the dev API on ash).
  *
  * Views (tabs):
  *  - Pipelines: curated templates as cards, the user's saved pipelines, a blank pipeline, recent runs.
@@ -41,7 +41,7 @@ define([
     // ------------------------------------------------------------------ API
 
     apiURL: function (path) {
-      var base = (window.App && window.App.modularPipelineServiceURL) || 'http://localhost:8765';
+      var base = (window.App && window.App.modularPipelineServiceURL) || 'http://ash.cels.anl.gov:12003';
       return base.replace(/\/+$/, '') + path;
     },
 
@@ -53,7 +53,7 @@ define([
       return xhr(this.apiURL(path), opts).then(null, function (err) {
         var r = err && err.response && err.response.data;
         throw (r && (r.errors || r.error)) ? r : { error: 'Cannot reach the modpipe API at ' +
-          ((window.App && window.App.modularPipelineServiceURL) || 'http://localhost:8765') + ' (is `modpipe serve` running?)' };
+          ((window.App && window.App.modularPipelineServiceURL) || 'http://ash.cels.anl.gov:12003') + ' (is `modpipe serve` running?)' };
       });
     },
 

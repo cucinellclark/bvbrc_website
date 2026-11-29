@@ -166,7 +166,7 @@ app.use(function (req, res, next) {
     enableThrottleRetry: config.get('enableThrottleRetry') || false,
     fastaFormatPresetsPath: config.get('fastaFormatPresetsPath') || '',
     // Modular Pipeline prototype: URL of the modpipe API (ModularService `bin/modpipe serve`)
-    modularPipelineServiceURL: config.get('modularPipelineServiceURL') || 'http://localhost:8765'
+    modularPipelineServiceURL: config.get('modularPipelineServiceURL') || 'http://ash.cels.anl.gov:12003'
   };
   // console.log("Application Options: ", req.applicationOptions);
   next();
