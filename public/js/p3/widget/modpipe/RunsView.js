@@ -2,7 +2,8 @@
  * Runs view of the Modular Pipeline workbench: the user's runs (GET /api/jobs) and, for the selected run,
  * GET /api/jobs/<id>: the steps in order with their state, time, output folders and log
  * (GET /api/jobs/<id>/log?step=<id>), the pipeline outputs, Cancel (POST /api/jobs/<id>/cancel) and
- * "Open in Build" (the submitted pipeline). Polls every 10 s while the view is shown.
+ * "Open in Build" (the submitted pipeline; only where the page has openPipeline), and for a service's run its form
+ * ("Run again") and "Edit service". Polls every 10 s while the view is shown.
  *
  *   var rv = new RunsView({page, node}); rv.setActive(bool); rv.refresh(selectId); rv.select(id); rv.destroy()
  *   RunsView.chip(state) -> HTML of a colored state chip
@@ -12,6 +13,12 @@ define([
   'dijit/form/Button', 'dijit/registry', './SourceEditor'
 ], function (declare, lang, array, on, domConstruct, domClass, Button, registry, SourceEditor) {
   var esc = SourceEditor.esc;
+  function serviceLine(j) {
+    var s = j.service;
+    return s ? esc(s.label || s.id || 'service') + ' <span class="mpMuted">v' + esc(s.version) + '</span>' : esc(j.name || '');
+  }
+  function trimPath(p) { return String(p || '').replace(/\/+$/, ''); }
+
   var ACTIVE = { PENDING: 1, RUNNING: 1, QUEUED: 1, SCHEDULED: 1, DISPATCHED: 1, STAGING: 1 };
   var POLL_MS = 10000;
 
@@ -85,14 +92,14 @@ define([
       var self = this;
       domConstruct.empty(this.listNode);
       if (!this.jobs.length) {
-        this.listNode.innerHTML = '<div class="mpRowItem mpMuted">No runs yet. Build a pipeline and press Run.</div>';
+        this.listNode.innerHTML = '<div class="mpRowItem mpMuted">No runs yet. Open one of <a href="/app/MyServices">your services</a> and Submit.</div>';
         return;
       }
       array.forEach(this.jobs, function (j) {
         var prog = j.steps_total && j.state !== 'COMPLETED' ? (j.steps_done || 0) + '/' + j.steps_total : '';
         var it = domConstruct.create('div', { 'class': 'mpRowItem mpRunListItem' + (j.id === self.selected ? ' mpSel' : ''),
           innerHTML: '<div style="flex:1;min-width:0"><div class="mpRunName">' + esc(j.run_name || j.output_file) + '</div>' +
-            '<div class="mpRunSub">' + esc(j.name || '') + (j.backend === 'gowe' ? '' : ' (Slurm)') + '<br>' + esc(when(j.submitted)) + '</div></div>' +
+            '<div class="mpRunSub">' + serviceLine(j) + (j.backend === 'gowe' ? '' : ' (Slurm)') + '<br>' + esc(when(j.submitted)) + '</div></div>' +
             chip(j.state, prog) }, self.listNode);
         on(it, 'click', function () { self.select(j.id); });
       });
@@ -148,14 +155,19 @@ define([
         } });
         bCancel.placeAt(head);
       }
-      if (d.pipeline) {
+      if (d.service && d.service.path) {
+        var sp = trimPath(d.service.path);
+        domConstruct.create('a', { href: '/app/MyService?path=' + encodeURIComponent(sp), innerHTML: 'Run again',
+          title: 'Open the service form' }, head);
+        domConstruct.create('a', { href: '/app/ModularPipeline?service=' + encodeURIComponent(sp), innerHTML: 'Edit service' }, head);
+      } else if (d.pipeline && this.page.openPipeline) {
         new Button({ label: 'Open in Build', title: 'Open the pipeline of this run to change it and run again', onClick: function () {
           self.page.openPipeline(d.pipeline, { kind: 'run', label: d.run_name || d.id });
         } }).placeAt(head);
       }
 
       domConstruct.create('div', { 'class': 'mpKV', innerHTML:
-        '<b>' + esc(d.name || '') + '</b> &middot; submitted ' + esc(when(d.submitted)) +
+        '<b>' + serviceLine(d) + '</b> &middot; submitted ' + esc(when(d.submitted)) +
         (d.elapsed ? ' &middot; ' + (active ? 'running for ' : 'took ') + esc(d.elapsed) : '') +
         ' &middot; results ' + wsLink(d.result_folder) +
         (d.status_error ? '<br><span class="mpErr">' + esc(d.status_error) + '</span>' : '') }, n);
