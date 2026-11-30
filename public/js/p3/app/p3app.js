@@ -525,6 +525,9 @@ define([
 
         // Initialize saved searches list on startup
         this.updateSavedSearchesList();
+
+        // The user's services (Tools & Services > My Services)
+        this.updateMyServicesList();
       }
 
       Topic.subscribe('/userWorkspaces', lang.hitch(this, 'updateUserWorkspaceList'));
@@ -539,6 +542,7 @@ define([
         // Drop the previous user's searches, same reason as favorites.
         SavedSearchManager._reset();
         this.updateSavedSearchesList();
+        this.updateMyServicesList();
       }));
 
       // Refresh recent folders list on login
@@ -549,6 +553,12 @@ define([
         this.updateRecentFoldersList();
         this.updateFavoriteFoldersList();
         this.updateSavedSearchesList();
+        this.updateMyServicesList();
+      }));
+
+      // Saved, opened or deleted a service (p3/widget/modpipe/ServiceStore)
+      Topic.subscribe('/modpipe/services/changed', lang.hitch(this, function () {
+        this.updateMyServicesList();
       }));
 
       // Refresh favorites list when favorites change
@@ -1101,6 +1111,38 @@ define([
             title: folder.path
           }, mobileNode);
         }
+      });
+    },
+
+    /**
+     * Populate Tools & Services > My Services with up to 5 of the user's saved services (recently opened in this
+     * browser first, then the newest saved). The fixed links (All my services, Runs, Build a service) are in the
+     * header template. ServiceStore is loaded on demand so the main layer does not carry the modpipe modules.
+     * Labels are user text: set with textContent, never innerHTML.
+     */
+    updateMyServicesList: function () {
+      var nodes = [dom.byId('MyServicesList'), dom.byId('MyServicesList-mobile')].filter(Boolean);
+      if (!nodes.length) return;
+      var clear = function () { nodes.forEach(function (n) { domConstruct.empty(n); }); };
+      if (!(window.App && window.App.user && window.App.user.id && window.App.authorizationToken)) { clear(); return; }
+      var seq = this._myServicesSeq = (this._myServicesSeq || 0) + 1;
+      var self = this;
+      require(['p3/widget/modpipe/ServiceStore'], function (ServiceStore) {
+        ServiceStore.menu(5).then(function (list) {
+          if (seq !== self._myServicesSeq) return;
+          clear();
+          list.forEach(function (s) {
+            nodes.forEach(function (n) {
+              var div = domConstruct.create('div', {}, n);
+              domConstruct.create('a', {
+                'class': n.id === 'MyServicesList' ? 'navigationLink' : '',
+                href: ServiceStore.formURL(s.path),
+                textContent: s.label,
+                title: s.path
+              }, div);
+            });
+          });
+        }, function () { if (seq === self._myServicesSeq) clear(); });
       });
     },
 
