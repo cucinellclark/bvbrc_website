@@ -259,3 +259,13 @@
 .mpServiceCard { display: flex; flex-direction: column; }
 .mpCardActs { margin-top: 8px; display: flex; gap: 14px; font-size: 12px; }
 .mpDetailHead > a { font-size: 12px; }
+/* (i) details of a parameter (ParamEditor.info) */
+.mpInfoBtn { display: inline-block; margin-left: 5px; cursor: pointer; color: rgb(52, 105, 142); font-size: 13px;
+  vertical-align: middle; text-transform: none; }
+.mpInfoBtn:hover, .mpInfoBtn.mpInfoOn { color: #1d4766; }
+.mpInfoBox { margin: 3px 0 5px; padding: 6px 9px; background: #fff; border: 1px solid #c9d3de; border-left: 3px solid rgb(52, 105, 142);
+  border-radius: 3px; font-size: 12px; line-height: 1.4; text-transform: none; font-weight: normal; color: #333; max-width: 520px; }
+.mpInfoBox.dijitHidden { display: none; }
+.mpInfoHead { font-weight: 600; margin-top: 4px; }
+.mpInfoList { margin: 2px 0 2px 16px; padding: 0; }
+.mpInfoFacts { margin-top: 4px; color: #666; font-size: 11px; }

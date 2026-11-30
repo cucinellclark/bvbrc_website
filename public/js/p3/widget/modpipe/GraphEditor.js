@@ -1454,8 +1454,9 @@ define([
           }
           var row = domConstruct.create('div', { 'class': 'mpParam' }, parent);
           var linked = links[sid + '.params.' + spec.id];
-          domConstruct.create('div', { 'class': 'mpLabel', title: spec.description || '',
+          var lab = domConstruct.create('div', { 'class': 'mpLabel',
             innerHTML: esc(spec.label || spec.id) + (linked ? ' <span class="mpMuted">(follows ' + esc(linked.replace('.params.', '.')) + ')</span>' : '') }, row);
+          ParamEditor.info(spec, lab, { tool: mod.tool ? (mod.tool.id || mod.id) + (mod.tool.version ? ' ' + mod.tool.version : '') : null });
           var cur = (st.params || {})[spec.id];
           var prob = domConstruct.create('div', { 'class': 'mpProblems' }, row);
           var ed = null;

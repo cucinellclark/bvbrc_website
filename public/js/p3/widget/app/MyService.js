@@ -215,7 +215,8 @@ define([
           var spec = mod && array.filter(mod.params || [], function (x) { return x.id === parts[2]; })[0];
           if (!spec) { return; }
           var item = row(ob, esc(o.label || spec.label || spec.id));
-          if (spec.description) { domConstruct.create('div', { 'class': 'appsublabel mpMuted', innerHTML: esc(spec.description) }, item); }
+          var tool = mod.tool ? (mod.tool.id || mod.id) + (mod.tool.version ? ' ' + mod.tool.version : '') : mod.id;
+          ParamEditor.info(spec, item.querySelector('.paramlabel'), { tool: tool, step: parts[0] });
           var prob = domConstruct.create('div', { 'class': 'mpSetupProb' });
           var ed = null;
           ed = ParamEditor.create(spec, o['default'], item, function () {
