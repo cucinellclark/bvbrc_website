@@ -209,6 +209,7 @@ define([
 
     function refresh() {
       if (!document.body.contains(root)) { return; }
+      page.updateStateLine();
       var r = page.serviceReadiness();
       saveBtn.set('disabled', !r.ready || !!page._savingService);
       saveBtn.set('label', page._savingService ? 'Saving...' : s.path ? 'Save as version ' + (s.version + 1) : 'Save service');

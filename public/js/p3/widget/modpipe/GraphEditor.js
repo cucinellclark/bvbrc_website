@@ -12,7 +12,7 @@
  *
  * owner: the ModularPipeline page (api(), templates, catalog cache).
  * embedded: true when the page provides open/save/JSON and template choice (the workbench): the toolbar keeps
- *   layout, zoom and undo; with nothing selected the inspector shows owner.renderRunSetup(node, editor); every check
+ *   layout, zoom and undo; with nothing selected the inspector shows owner.renderRunSetup(node, editor) (the service form); every check
  *   result goes to owner.onCheck(res) ({pending}, {empty}, {error} or the /api/validate answer);
  *   setPaletteVisible(false) hides the palette (read-only look; the canvas still edits).
  */
@@ -1227,7 +1227,7 @@ define([
       this._clearInspector();
       var s = this.sel;
       if (this.embedded && s && this.owner && this.owner.renderRunSetup) {
-        var back = domConstruct.create('a', { href: '#', 'class': 'mpBackToSetup', innerHTML: '&lsaquo; Run setup' }, this.inspectorNode);
+        var back = domConstruct.create('a', { href: '#', 'class': 'mpBackToSetup', innerHTML: '&lsaquo; Service form' }, this.inspectorNode);
         on(back, 'click', lang.hitch(this, function (evt) { evt.preventDefault(); this.select(null); }));
       }
       if (s && s.kind === 'node' && s.key.indexOf('step:') === 0 && this.model.p.steps[s.key.slice(5)]) { return this._inspectStep(s.key.slice(5), s.focusPort); }

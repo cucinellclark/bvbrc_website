@@ -1,48 +1,44 @@
 /*
- * Modular Pipeline (prototype) workbench: a full-width page (not an AppBase service form) for building and running
- * modpipe pipelines through the prototype modpipe API (ModularService `bin/modpipe serve --backend gowe`), which
- * compiles each pipeline into a GoWe workflow: one ModularStep job per step, results in one folder per run.
- * The API URL comes from p3-web.conf `modularPipelineServiceURL` (default http://ash.cels.anl.gov:12003, the dev API on ash).
+ * Modular Pipeline builder ("Build a service"): a full-width page for building pipelines and saving them as
+ * services, through the prototype modpipe API (ModularService `bin/modpipe serve --backend gowe`).
+ * The API URL comes from p3-web.conf `modularPipelineServiceURL` (../modpipe/Api).
  *
  * Views (tabs):
- *  - Pipelines: curated templates as cards, the user's saved pipelines, a blank pipeline, recent runs.
- *  - Build: the graph editor (../modpipe/GraphEditor, embedded); with nothing selected its inspector shows either the
- *    run-setup panel (../modpipe/RunSetup: inputs, options, results folder + run name, live check, Run) or the
- *    service form panel (../modpipe/ServiceForm: what a saved service's form shows, Save service).
- *    Services (CREATE_A_SERVICE_PLAN.md) are versioned workspace folders saved through POST /api/services.
- *  - Runs: the user's runs with per-step state, logs and outputs (../modpipe/RunsView).
+ *  - Pipelines: curated templates as cards, the user's services and saved pipelines, a blank pipeline.
+ *  - Build: the graph editor (../modpipe/GraphEditor, embedded); with nothing selected its inspector shows the
+ *    service form panel (../modpipe/ServiceForm: what the service's form shows, Save service).
+ * Services (CREATE_A_SERVICE_PLAN.md) are versioned workspace folders saved through POST /api/services. They run
+ * from their own form (/app/MyService); runs are on /app/ServiceRuns. ?service=<folder> opens a service here.
  * Design notes: ModularService docs/UI.md "Workbench".
  */
 define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/_base/array', 'dojo/on', 'dojo/dom-class', 'dojo/dom-construct',
   'dojo/request', 'dojo/Deferred', 'dojo/dom-geometry', 'dijit/_WidgetBase', 'dijit/form/Button', 'dijit/form/SimpleTextarea', 'dijit/Dialog',
-  '../modpipe/GraphEditor', '../modpipe/RunSetup', '../modpipe/RunsView', '../modpipe/SourceEditor', '../modpipe/ServiceForm',
+  '../modpipe/GraphEditor', '../modpipe/SourceEditor', '../modpipe/ServiceForm',
   '../modpipe/Api', '../modpipe/ServiceStore'
 ], function (
   declare, lang, array, on, domClass, domConstruct,
   xhr, Deferred, domGeometry, _WidgetBase, Button, SimpleTextarea, Dialog,
-  GraphEditor, RunSetup, RunsView, SourceEditor, ServiceForm,
+  GraphEditor, SourceEditor, ServiceForm,
   Api, ServiceStore
 ) {
   var esc = SourceEditor.esc;
-  var VIEWS = [['pipelines', 'Pipelines'], ['build', 'Build'], ['runs', 'Runs']];
+  var VIEWS = [['pipelines', 'Pipelines'], ['build', 'Build']];
 
   function resolved(x) { var d = new Deferred(); d.resolve(x); return d.promise; }
 
   return declare([_WidgetBase], {
     baseClass: 'mpWorkbench',
-    pageTitle: 'Modular Pipeline (prototype) | BV-BRC',
+    pageTitle: 'Build a service | BV-BRC',
     templates: null,          // GET /api/templates rows
     catalog: null,
     graph: null,
     view: 'pipelines',
     origin: null,             // {kind: 'template'|'saved'|'blank'|'run', label}
     check: null,              // last check result from the graph editor
-    setup: null,              // run-setup values kept across panel re-renders {folder, runName}
     backend: null,
     editing: false,
     service: null,            // the service being edited (newService/loadService), null for a plain pipeline
-    panelMode: 'run',         // what the inspector shows with nothing selected: 'run' (run setup) or 'service'
 
     // ------------------------------------------------------------------ API
 
@@ -59,7 +55,7 @@ define([
     buildRendering: function () {
       this.domNode = domConstruct.create('div', { 'class': 'mpWorkbench' });
       var head = domConstruct.create('div', { 'class': 'mpWbHead' }, this.domNode);
-      domConstruct.create('div', { 'class': 'mpWbTitle', innerHTML: 'Modular Pipeline<small>prototype</small>' }, head);
+      domConstruct.create('div', { 'class': 'mpWbTitle', innerHTML: 'Build a service<small>prototype</small>' }, head);
       var tabs = domConstruct.create('div', { 'class': 'mpTabs' }, head);
       this.tabNodes = {};
       array.forEach(VIEWS, lang.hitch(this, function (v) {
@@ -77,8 +73,6 @@ define([
 
     postCreate: function () {
       this.inherited(arguments);
-      this.setup = { folder: this._lastFolder(), runName: '' };
-      this.runs = new RunsView({ page: this, node: this.viewNodes.runs });
     },
 
     startup: function () {
@@ -93,7 +87,8 @@ define([
       this.show('pipelines');
       this.api('GET', '/api/health').then(lang.hitch(this, function (h) {
         this.backend = h.backend;
-        this.statusNode.innerHTML = esc(h.modules) + ' tools &middot; runs on ' + esc(h.backend === 'gowe' ? 'GoWe' : h.backend);
+        this.statusNode.innerHTML = esc(h.modules) + ' tools &middot; <a href="/app/MyServices">My services</a> &middot; ' +
+          '<a href="/app/ServiceRuns">Runs</a>';
         if (h.backend !== 'gowe') {
           this.bannerNode.innerHTML = '<div class="mpBanner mpBannerWarn">The modpipe API runs with <b>--backend ' + esc(h.backend) +
             '</b>. This page expects <b>--backend gowe</b> (per-step runs); restart it with ' +
@@ -152,7 +147,6 @@ define([
     },
 
     destroy: function () {
-      if (this.runs) { this.runs.destroy(); }
       this.inherited(arguments);
     },
 
@@ -164,21 +158,11 @@ define([
       }));
       if (view === 'build' && !this.graph) { this.renderBuildEmpty(); }
       if (view === 'build') { this._sizeGraph(); }
-      if (this.runs) { this.runs.setActive(view === 'runs' && this.signedIn()); }
-      if (view === 'pipelines' && this.templates) { this.renderRecent(); }
     },
 
     _fitSoon: function () {
       var g = this.graph;
       setTimeout(function () { if (g) { g.fit(); } }, 50);
-    },
-
-    _lastFolder: function () {
-      try {
-        var f = window.localStorage.getItem('modpipe.resultsFolder');
-        if (f) { return f; }
-      } catch (e) { /* storage blocked */ }
-      return this.userId() ? '/' + this.userId() + '/home' : '';
     },
 
     // ------------------------------------------------------------------ Pipelines view
@@ -187,8 +171,8 @@ define([
       var n = this.viewNodes.pipelines;
       domConstruct.empty(n);
       domConstruct.create('div', { 'class': 'mpMuted', style: 'margin-bottom:10px',
-        innerHTML: 'Start from a curated pipeline, one you saved, or a blank canvas. Each step runs as its own job; ' +
-          'a run\'s results go to one folder in your workspace.' }, n);
+        innerHTML: 'Start from a curated pipeline, one of your services, or a blank canvas, then <b>Save service</b>. ' +
+          'A saved service gets its own form (Tools &amp; Services &rsaquo; My Services); you run it from there.' }, n);
 
       domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Start' }, n);
       var start = domConstruct.create('div', { 'class': 'mpCards' }, n);
@@ -216,9 +200,6 @@ define([
       this.mineNode = domConstruct.create('div', { 'class': 'mpRows', innerHTML: '<div class="mpRowItem mpMuted">loading...</div>' }, n);
       this.renderMine();
 
-      domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Recent runs' }, n);
-      this.recentNode = domConstruct.create('div', { 'class': 'mpRows' }, n);
-      this.renderRecent();
 
       domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Curated pipelines' }, n);
       var byCat = {};
@@ -285,25 +266,6 @@ define([
       });
     },
 
-    renderRecent: function () {
-      var node = this.recentNode;
-      if (!node || !this.signedIn()) { return; }
-      this.api('GET', '/api/jobs').then(lang.hitch(this, function (jobs) {
-        domConstruct.empty(node);
-        jobs = array.filter(jobs, function (j) { return j.backend === 'gowe'; }).slice(0, 5);
-        if (!jobs.length) {
-          domConstruct.create('div', { 'class': 'mpRowItem mpMuted', innerHTML: 'No runs yet.' }, node);
-          return;
-        }
-        jobs.forEach(lang.hitch(this, function (j) {
-          var it = domConstruct.create('div', { 'class': 'mpRowItem', innerHTML: RunsView.chip(j.state) +
-            ' <b>' + esc(j.run_name || j.output_file) + '</b> <span class="mpMuted">' + esc(j.name || '') + ' &middot; ' +
-            esc((j.submitted || '').replace('T', ' ')) + '</span>' }, node);
-          on(it, 'click', lang.hitch(this, function () { this.show('runs'); this.runs.select(j.id); }));
-        }));
-      }), function (err) { node.innerHTML = '<div class="mpRowItem mpMuted">' + esc(err.error || err) + '</div>'; });
-    },
-
     // ------------------------------------------------------------------ Build view
 
     ensureGraph: function () {
@@ -318,14 +280,10 @@ define([
         self.originNode = domConstruct.create('span', { 'class': 'mpBuildOrigin' }, head);
         domConstruct.create('span', { 'class': 'mpGrow' }, head);
         self.runStateNode = domConstruct.create('span', { 'class': 'mpRunState' }, head);
-        self.headRunBtn = new Button({ label: 'Run', 'class': 'mpHeadRun', title: 'Run this pipeline (opens the run setup if something is missing)',
-          onClick: lang.hitch(self, 'onHeadRun') });
-        self.headRunBtn.placeAt(head);
-        domConstruct.create('span', { 'class': 'mpSep' }, head);
         self.editBtn = new Button({ label: 'Edit steps', title: 'Show the tool palette to add, remove and rewire steps',
           onClick: function () { self.setEditing(!self.editing); } });
         self.editBtn.placeAt(head);
-        new Button({ label: 'Save service', 'class': 'mpHeadService', title: 'Save as a service with its own form (home/services); each save is a new version',
+        new Button({ label: 'Save service', 'class': 'mpHeadRun', title: 'Save as a service with its own form (home/services); each save is a new version',
           onClick: lang.hitch(self, 'onHeadSaveService') }).placeAt(head);
         new Button({ label: 'Save', title: 'Save to your workspace (home/pipeline by default)', onClick: function () {
           if (self.graph.savedPath()) { self.graph.saveInPlace(); } else { self.graph.saveToWorkspace(); }
@@ -385,12 +343,9 @@ define([
         self.show('build');
         self.origin = origin;
         self.check = null;
-        self._setupState = null;
         self.service = null;
         self.serviceMessage = null;
-        self.panelMode = 'run';
         return load(g).then(function (x) {
-          self.setup.runName = RunSetup.defaultRunName(g.model.p.name);
           self.setEditing(!!editing);
           self._renderBuildHead();
           g.select(null);
@@ -429,7 +384,6 @@ define([
           return resolved();
         }).then(function () {
           self.loadService(d, path);
-          self.panelMode = 'service';
           self._renderBuildHead();
           self.graph.select(null);
         });
@@ -480,8 +434,7 @@ define([
 
     onHeadSaveService: function () {
       if (!this.service) { this.newService(); }
-      if (this.panelMode !== 'service' || this.graph.sel) {
-        this.panelMode = 'service';
+      if (this.graph.sel) {
         this.graph.select(null);
         this.rerenderPanel();
         if (!this.service.path) { return; }       // first save: name and folder are on the panel
@@ -528,6 +481,7 @@ define([
 
     _updateServicePanel: function () {
       if (this._panel && this._panel.mode === 'service' && this._panel.ui.alive()) { this._panel.ui.updateCheck(this.check); }
+      this.updateStateLine();
     },
 
     /* Redraw the inspector's no-selection panel (after a change it shows, e.g. an option added). */
@@ -579,112 +533,24 @@ define([
 
     // ------------------------------------------------------------------ run setup (in the inspector)
 
+    /* The inspector with nothing selected (GraphEditor calls this): the service form. */
     renderRunSetup: function (node, graph) {
-      var self = this;
-      var tabs = domConstruct.create('div', { 'class': 'mpPanelTabs' }, node);
-      array.forEach([['run', 'Run setup'], ['service', 'Service form']], function (t) {
-        var el = domConstruct.create('span', { 'class': 'mpPanelTab' + (self.panelMode === t[0] ? ' mpPanelTabOn' : ''), innerHTML: t[1] }, tabs);
-        on(el, 'click', function () {
-          if (self.panelMode === t[0]) { return; }
-          self.panelMode = t[0];
-          self.rerenderPanel();
-        });
-      });
-      var host = domConstruct.create('div', {}, node);
-      this._setupPanel = null;
-      if (this.panelMode === 'service') {
-        if (!this.service) { this.newService(); }
-        this._panel = { mode: 'service', ui: ServiceForm.render(this, graph, host) };
-      } else {
-        this._setupPanel = RunSetup.render(this, graph, host);
-        this._panel = { mode: 'run', ui: this._setupPanel };
-      }
+      if (!this.service) { this.newService(); }
+      this._panel = { mode: 'service', ui: ServiceForm.render(this, graph, node) };
     },
 
     onCheck: function (res) {
       this.check = res;
-      if (this._setupPanel && this._setupPanel.alive()) { this._setupPanel.updateCheck(res); }
       this._updateServicePanel();
-      this.updateRunBar();
+      this.updateStateLine();
     },
 
-    /* The run-setup panel reports what only it knows (run name valid, data editor problems). */
-    setupState: function (st) {
-      this._setupState = st;
-      this.updateRunBar();
-    },
-
-    /* {ready, reason}: the one rule for both Run buttons (header and run-setup panel). */
-    readiness: function () {
-      var c = this.check;
-      var st = this._setupState || {};
-      if (!c || c.pending) { return { ready: false, reason: 'checking...' }; }
-      if (c.empty) { return { ready: false, reason: 'add steps first' }; }
-      if (c.error) { return { ready: false, reason: 'check failed: ' + c.error }; }
-      if (!c.ok) {
-        var n = array.filter(c.issues || [], function (i) { return i.severity === 'error'; }).length;
-        return { ready: false, reason: n + ' problem' + (n === 1 ? '' : 's') + ' to fix', problems: true };
-      }
-      var probs = [];
-      // the data editors' own problems are only current while the run setup is shown (else the server check decides)
-      if (this._setupPanel && this._setupPanel.alive()) {
-        Object.keys(st.editorProblems || {}).forEach(function (k) { probs = probs.concat(st.editorProblems[k] || []); });
-      }
-      if (probs.length) { return { ready: false, reason: probs[0] }; }
-      if (!this.setup.folder) { return { ready: false, reason: 'choose a results folder' }; }
-      var runName = this.setup.runName || '';
-      if (st.runValid === false || !new RegExp('^' + RunSetup.RUN_NAME_RE + '$').test(runName)) {
-        return { ready: false, reason: 'choose a valid run name' };
-      }
-      return { ready: true, reason: 'ready' };
-    },
-
-    updateRunBar: function () {
+    /* The header's one-line state: what Save service would do. */
+    updateStateLine: function () {
       if (!this.runStateNode) { return; }
-      var r = this.readiness();
-      this.runStateNode.innerHTML = r.ready ? '<span class="mpOk">&#10004; Ready to run</span>'
-        : '<span class="' + (r.problems ? 'mpErr' : 'mpMuted') + '">' + esc(r.reason) + '</span>';
-      this.headRunBtn.set('disabled', !!this._submitting);
-      this.headRunBtn.set('label', this._submitting ? 'Submitting...' : 'Run');
-    },
-
-    /* Header Run: submit when everything is set; otherwise open the run setup and say what is missing. */
-    onHeadRun: function () {
-      var self = this;
-      // show the run setup first: it re-reads the data editors, so the decision below is current
-      if (!(this._setupPanel && this._setupPanel.alive())) { this.graph.select(null); }
-      var r = this.readiness();
-      if (!r.ready) {
-        this.graph.flash('Before running: ' + r.reason);
-        return;
-      }
-      this.submitRun().then(null, function (err) {
-        self.lastSubmitError = err;
-        self.graph.select(null);
-        self.graph.flash((err && err.error) || 'submission failed');
-      });
-    },
-
-    submitRun: function () {
-      var self = this;
-      var folder = this.setup.folder;
-      var runName = this.setup.runName;
-      this._submitting = true;
-      this.updateRunBar();
-      try { window.localStorage.setItem('modpipe.resultsFolder', folder); } catch (e) { /* storage blocked */ }
-      return this.api('POST', '/api/submit', { pipeline: this.graph.model.toJSON(), output_path: folder,
-        output_file: runName }).then(function (res) {
-        self._submitting = false;
-        self.updateRunBar();
-        self.show('runs');
-        self.runs.refresh(res.job.id);
-        if (self.recentNode) { self.renderRecent(); }
-        return res.job;
-      }, function (err) {
-        self._submitting = false;
-        self.updateRunBar();
-        throw err;
-      });
+      var r = this.service ? this.serviceReadiness() : { ready: false, reason: '' };
+      this.runStateNode.innerHTML = r.ready ? '<span class="mpOk">&#10004; Ready to save</span>'
+        : '<span class="' + (r.errors ? 'mpErr' : 'mpMuted') + '">' + esc(r.reason || '') + '</span>';
     }
   });
 });
