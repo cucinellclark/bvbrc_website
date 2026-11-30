@@ -394,8 +394,8 @@ define([
     },
 
     /* Service state for the service form panel. */
-    newService: function () {
-      var p = this.graph.model.p;
+    newService: function (graph) {
+      var p = (graph || this.graph).model.p;      // graph: the editor calls renderRunSetup before this.graph is set
       this.service = { id: null, label: p.name || '', description: p.description || '', path: null, version: 0, folder: null,
         labels: { inputs: {}, help: {}, options: {}, steps: {} } };
       this.service.folder = this.defaultServiceFolder(this.service.label);
@@ -535,7 +535,7 @@ define([
 
     /* The inspector with nothing selected (GraphEditor calls this): the service form. */
     renderRunSetup: function (node, graph) {
-      if (!this.service) { this.newService(); }
+      if (!this.service) { this.newService(graph); }
       this._panel = { mode: 'service', ui: ServiceForm.render(this, graph, node) };
     },
 
