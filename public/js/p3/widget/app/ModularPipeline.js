@@ -196,8 +196,10 @@ define([
       this.servicesNode = domConstruct.create('div', { 'class': 'mpRows', innerHTML: '<div class="mpRowItem mpMuted">loading...</div>' }, n);
       this.renderServices();
 
-      domConstruct.create('div', { 'class': 'mpH2', innerHTML: 'Your pipelines <span class="mpMuted" style="font-weight:normal">(home/pipeline)</span>' }, n);
-      this.mineNode = domConstruct.create('div', { 'class': 'mpRows', innerHTML: '<div class="mpRowItem mpMuted">loading...</div>' }, n);
+      // pipeline files saved before services existed (home/pipeline): open one and Save service to keep it
+      this.mineHead = domConstruct.create('div', { 'class': 'mpH2', style: 'display:none', innerHTML:
+        'Older pipeline files <span class="mpMuted" style="font-weight:normal">(home/pipeline; open one and Save service to keep it)</span>' }, n);
+      this.mineNode = domConstruct.create('div', { 'class': 'mpRows', style: 'display:none' }, n);
       this.renderMine();
 
 
@@ -222,10 +224,8 @@ define([
       this.ensureGraph().then(lang.hitch(this, function (g) {
         return g.listMyPipelines().then(lang.hitch(this, function (mine) {
           domConstruct.empty(node);
-          if (!mine.length) {
-            domConstruct.create('div', { 'class': 'mpRowItem mpMuted', innerHTML: 'None yet. In Build, "Save" puts pipelines here.' }, node);
-            return;
-          }
+          node.style.display = this.mineHead.style.display = mine.length ? '' : 'none';
+          if (!mine.length) { return; }
           mine.slice(0, 12).forEach(lang.hitch(this, function (o) {
             var it = domConstruct.create('div', { 'class': 'mpRowItem', title: o.path, innerHTML:
               '<b>' + esc(o.name.replace(/\.json$/i, '')) + '</b><span class="mpMuted">' +
@@ -285,20 +285,11 @@ define([
         self.editBtn.placeAt(head);
         new Button({ label: 'Save service', 'class': 'mpHeadRun', title: 'Save as a service with its own form (home/services); each save is a new version',
           onClick: lang.hitch(self, 'onHeadSaveService') }).placeAt(head);
-        new Button({ label: 'Save', title: 'Save to your workspace (home/pipeline by default)', onClick: function () {
-          if (self.graph.savedPath()) { self.graph.saveInPlace(); } else { self.graph.saveToWorkspace(); }
-        } }).placeAt(head);
-        new Button({ label: 'Save as...', onClick: function () { self.graph.saveToWorkspace(); } }).placeAt(head);
         new Button({ label: 'JSON...', title: 'View or edit the pipeline as JSON', onClick: lang.hitch(self, 'jsonDialog') }).placeAt(head);
         new Button({ label: 'Download', onClick: function () { self.graph.download(); } }).placeAt(head);
         var host = domConstruct.create('div', {}, n);
         self.graph = new GraphEditor({ owner: self, catalog: cat, embedded: true });
         self.graph.onPipelineChange = lang.hitch(self, '_renderBuildHead');
-        self.graph.onSaved = function (path) {
-          self.origin = { kind: 'saved', label: path };
-          self._renderBuildHead();
-          if (self.mineNode) { self.renderMine(); }
-        };
         self.graph.placeAt(host);
         self.graph.startup();
         self.setEditing(false);
