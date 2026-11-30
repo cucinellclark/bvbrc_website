@@ -39,6 +39,7 @@ define([
     backend: null,
     editing: false,
     service: null,            // the service being edited (newService/loadService), null for a plain pipeline
+    serviceMode: true,        // the graph editor checks without input data and doesn't ask for it (it is on the form)
 
     // ------------------------------------------------------------------ API
 
@@ -418,7 +419,7 @@ define([
       if (!c || c.pending) { return { ready: false, reason: 'checking...' }; }
       if (c.empty) { return { ready: false, reason: 'add steps first' }; }
       if (c.error) { return { ready: false, reason: 'check failed: ' + c.error }; }
-      var errs = array.filter(c.issues || [], function (i) { return i.severity === 'error' && !/^inputs\./.test(i.where || ''); });
+      var errs = array.filter(c.issues || [], function (i) { return i.severity === 'error'; });   // checked without input data
       if (errs.length) { return { ready: false, reason: errs.length + ' problem' + (errs.length === 1 ? '' : 's') + ' to fix', errors: errs }; }
       return { ready: true, reason: 'ready' };
     },

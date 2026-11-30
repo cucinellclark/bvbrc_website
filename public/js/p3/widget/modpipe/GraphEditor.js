@@ -590,7 +590,9 @@ define([
         this._notifyCheck({ empty: true });
         return null;
       }
-      return this.owner.api('POST', '/api/validate', { pipeline: this.model.toJSON() }).then(function (res) {
+      var body = { pipeline: this.model.toJSON() };
+      if (this.owner && this.owner.serviceMode) { body.service = true; }     // input data comes from the service's form
+      return this.owner.api('POST', '/api/validate', body).then(function (res) {
         if (seq !== self._seq || rev !== self.model.revision) { return res; }
         self.model.server = res;
         self._indexIssues(res);
@@ -835,7 +837,8 @@ define([
           'data-node': key,
           innerHTML: '<div class="mpNodeHead" data-node="' + esc(key) + '"><div class="mpNodeTitle">' + esc(name) +
             self._badges(iss) + (d.collection ? ' <span class="mpBadge mpScatter" title="a collection: one item per sample">samples</span>' : '') +
-            '</div><div class="mpNodeSub">' + (hasSource ? esc(Object.keys(d.source)[0].replace(/_/g, ' ')) : '<i>choose data</i>') + '</div></div>' +
+            '</div><div class="mpNodeSub">' + (hasSource ? esc(Object.keys(d.source)[0].replace(/_/g, ' ')) :
+              (self.owner && self.owner.serviceMode ? '<i>on the form</i>' : '<i>choose data</i>')) + '</div></div>' +
             self._portHtml(key, 'out', { id: name, type: d.type }, 0, ref, outName, types[ref])
         }, self.nodesNode);
         self._nodeEls[key] = el;
@@ -1314,6 +1317,14 @@ define([
       on(cb, 'change', function (v) { try { self.model.updateInput(name, { collection: !!v, source: {} }); } catch (e) { self.flash(e.message); } });
 
       var srcSec = this._section('Data');
+      if (this.owner && this.owner.serviceMode) {
+        // a service stores no input data: each run chooses it on the service's form
+        var fixed = d.source && d.source.database_file;
+        domConstruct.create('div', { 'class': 'mpInspText', innerHTML: 'Chosen on the service\'s form each time it runs.' +
+          (fixed ? ' Default: bundled reference <b>' + esc(fixed) + '</b>.' : '') }, srcSec);
+        this._inputUsedAndActions(name, key);
+        return;
+      }
       var body = domConstruct.create('div', {}, srcSec);
       body.innerHTML = '<span class="mpMuted">loading choices...</span>';
       var probs = domConstruct.create('div', { 'class': 'mpProblems' }, srcSec);
@@ -1342,7 +1353,10 @@ define([
         if (!cur) { push(); }
         on(kindSel, 'change', function (k) { build(k, null); push(); });
       }, function (err) { body.innerHTML = '<span class="mpErr">' + esc(err.error || 'could not load data sources') + '</span>'; });
+      this._inputUsedAndActions(name, key);
+    },
 
+    _inputUsedAndActions: function (name, key) {
       var used = array.filter(this.model.edges(), function (e) { return e.from === '$inputs.' + name; });
       var useSec = this._section('Used by');
       useSec.innerHTML += used.length ? esc(array.map(used, function (e) { return e.toStep + '.' + e.toPort; }).join(', ')) : '<span class="mpMuted">not connected yet</span>';
