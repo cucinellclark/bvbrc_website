@@ -16,12 +16,16 @@ define([
 
     buildRendering: function () {
       Api.loadCss();
-      this.domNode = domConstruct.create('div', { 'class': 'mpWorkbench' });
-      var head = domConstruct.create('div', { 'class': 'mpWbHead' }, this.domNode);
-      domConstruct.create('div', { 'class': 'mpWbTitle', innerHTML: 'My services' }, head);
-      domConstruct.create('div', { 'class': 'mpWbStatus', innerHTML: '<a href="/app/ServiceRuns">Runs</a> &middot; ' +
-        '<a href="/app/ModularPipeline">Build a service</a>' }, head);
-      this.bodyNode = domConstruct.create('div', { 'class': 'mpWbBody' }, this.domNode);
+      // the frame of the site's service forms: PanelForm App > appTemplate > appTitle
+      this.domNode = domConstruct.create('div', { 'class': 'PanelForm App mpServicePage' });
+      var tpl = domConstruct.create('div', { 'class': 'appTemplate' }, this.domNode);
+      var t = domConstruct.create('div', { 'class': 'appTitle' }, tpl);
+      domConstruct.create('span', { 'class': 'breadcrumb', innerHTML: 'Services' }, t);
+      domConstruct.create('h1', { 'class': 'appHeader', innerHTML: 'My Services' }, t);
+      domConstruct.create('p', { innerHTML: 'Services you built from modular pipelines. Open one to run it from its form, ' +
+        'or edit it in the builder (each save is a new version). <a href="/app/ServiceRuns">Your runs</a> &middot; ' +
+        '<a href="/app/ModularPipeline">Build a service</a>' }, t);
+      this.bodyNode = domConstruct.create('div', { 'class': 'service_form' }, tpl);
     },
 
     resize: function (changeSize) {
@@ -62,8 +66,9 @@ define([
       var n = this.bodyNode;
       domConstruct.empty(n);
       if (!list.length) {
-        n.innerHTML = '<div class="mpMuted">No services yet. <a href="/app/ModularPipeline">Build one</a>: start from a curated ' +
-          'pipeline or a blank canvas, then "Save service".</div>';
+        n.innerHTML = '<div class="appBox appShadow"><div class="headerrow"><label class="appBoxLabel">No services yet</label></div>' +
+          '<div class="appRow"><a href="/app/ModularPipeline">Build one</a>: start from a curated pipeline or a blank canvas, ' +
+          'then "Save service".</div></div>';
         return;
       }
       var last = {};
@@ -71,18 +76,20 @@ define([
         var p = j.service && String(j.service.path || '').replace(/\/+$/, '');
         if (p && (!last[p] || last[p].submitted < j.submitted)) { last[p] = j; }
       });
-      var cards = domConstruct.create('div', { 'class': 'mpCards' }, n);
       list.forEach(lang.hitch(this, function (s) {
         var d = docs[s.path] || {};
         var steps = (d.pipeline && d.pipeline.steps) || {};
         var lr = last[s.path];
-        var c = domConstruct.create('div', { 'class': 'mpCard mpServiceCard', title: s.path, innerHTML:
-          '<div class="mpCardTitle">' + esc(s.label) + ' <span class="mpMuted" style="font-weight:normal">v' + esc(s.version) + '</span></div>' +
-          '<div class="mpCardDesc">' + esc(d.description || '') + '</div>' +
-          '<div class="mpCardChain">' + esc(Object.keys(steps).map(function (k) { return steps[k].module; }).join(' → ')) + '</div>' +
-          '<div class="mpRunSub">' + (lr ? 'last run ' + esc(when(lr.submitted)) + ' (' + esc(String(lr.state || '').toLowerCase()) + ')' : 'not run yet') +
-          ' &middot; saved ' + esc(when(s.updated)) + '</div>' }, cards);
-        var acts = domConstruct.create('div', { 'class': 'mpCardActs' }, c);
+        var c = domConstruct.create('div', { 'class': 'appBox appShadow mpServiceRow mpServiceCard', title: s.path }, n);
+        var h = domConstruct.create('div', { 'class': 'headerrow' }, c);
+        var acts = domConstruct.create('span', { 'class': 'mpRowActs' }, h);
+        domConstruct.create('label', { 'class': 'appBoxLabel', innerHTML: esc(s.label) +
+          ' <span class="mpMuted" style="font-weight:normal">version ' + esc(s.version) + '</span>' }, h);
+        domConstruct.create('div', { 'class': 'appRow', innerHTML:
+          (d.description ? '<div class="mpServiceDesc">' + esc(d.description) + '</div>' : '') +
+          '<div class="appsublabel mpMuted">' + esc(Object.keys(steps).map(function (k) { return steps[k].module; }).join(' → ')) +
+          ' &middot; ' + (lr ? 'last run ' + esc(when(lr.submitted)) + ' (' + esc(String(lr.state || '').toLowerCase()) + ')' : 'not run yet') +
+          ' &middot; saved ' + esc(when(s.updated)) + '</div>' }, c);
         domConstruct.create('a', { href: ServiceStore.formURL(s.path), innerHTML: 'Open' }, acts);
         domConstruct.create('a', { href: ServiceStore.editURL(s.path), innerHTML: 'Edit' }, acts);
         var del = domConstruct.create('a', { href: '#', innerHTML: 'Delete', 'class': 'mpErr' }, acts);

@@ -29,14 +29,23 @@ define([
     return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : null;
   }
 
-  function block(parent, title) {
-    var b = domConstruct.create('div', { 'class': 'mpSetupBlock' }, parent);
-    if (title) { domConstruct.create('div', { 'class': 'mpSetupTitle', innerHTML: title }, b); }
+  /* One grey box of a BV-BRC service form (appBox appShadow, with its bold header row). */
+  function box(parent, title, sub) {
+    var b = domConstruct.create('div', { 'class': 'appBox appShadow' }, parent);
+    var h = domConstruct.create('div', { 'class': 'headerrow' }, b);
+    domConstruct.create('label', { 'class': 'appBoxLabel', innerHTML: title }, h);
+    if (sub) { domConstruct.create('div', { 'class': 'appsublabel', innerHTML: sub }, h); }
     return b;
   }
 
+  function row(parent, label) {
+    var r = domConstruct.create('div', { 'class': 'appRow mpFormRow' }, parent);
+    if (label) { domConstruct.create('label', { 'class': 'paramlabel', innerHTML: label }, r); }
+    return r;
+  }
+
   return declare([_WidgetBase], {
-    baseClass: 'mpWorkbench mpServicePage',
+    baseClass: 'mpServicePage',
     pageTitle: 'Service | BV-BRC',
     path: null,
     doc: null,
@@ -44,9 +53,9 @@ define([
 
     buildRendering: function () {
       Api.loadCss();
-      this.domNode = domConstruct.create('div', { 'class': 'mpWorkbench mpServicePage' });
-      this.headNode = domConstruct.create('div', { 'class': 'mpWbHead' }, this.domNode);
-      this.bodyNode = domConstruct.create('div', { 'class': 'mpWbBody mpServiceBody' }, this.domNode);
+      // the same frame as the site's service forms (AppBase templates): PanelForm App > appTemplate
+      this.domNode = domConstruct.create('div', { 'class': 'PanelForm App mpServicePage' });
+      this.bodyNode = domConstruct.create('div', { 'class': 'appTemplate' }, this.domNode);
     },
 
     resize: function (changeSize) {
@@ -96,7 +105,24 @@ define([
 
     message: function (html, kind) {
       domConstruct.empty(this.bodyNode);
-      domConstruct.create('div', { 'class': kind ? 'mpBanner mpBanner' + kind : 'mpMuted', innerHTML: html }, this.bodyNode);
+      this._title(null);
+      domConstruct.create('div', { 'class': kind ? 'mpBanner mpBanner' + kind : 'mpMuted', style: 'margin-left:10px', innerHTML: html }, this.bodyNode);
+    },
+
+    /* The service-form title block: breadcrumb, name, description and links. */
+    _title: function (d) {
+      var t = domConstruct.create('div', { 'class': 'appTitle' }, this.bodyNode);
+      domConstruct.create('span', { 'class': 'breadcrumb', innerHTML: 'Services &rsaquo; <a href="/app/MyServices">My Services</a>' }, t);
+      if (!d) { domConstruct.create('h1', { 'class': 'appHeader', innerHTML: 'My Services' }, t); return t; }
+      domConstruct.create('h1', { 'class': 'appHeader', innerHTML: esc(d.label) +
+        ' <span class="mpVersionTag">version ' + esc(d.version) + '</span>' }, t);
+      var steps = (d.pipeline && d.pipeline.steps) || {};
+      domConstruct.create('p', { innerHTML: (d.description ? '<span class="mpServiceDesc">' + esc(d.description) + '</span><br>' : '') +
+        '<span class="mpMuted">Steps: ' + esc(array.map(Object.keys(steps), function (k) { return steps[k].module; }).join(' → ')) + '. ' +
+        'One job per step; results go to one folder in your workspace.</span><br>' +
+        '<a href="' + esc(ServiceStore.editURL(this.path)) + '">Edit this service</a> &middot; ' +
+        '<a href="/app/ServiceRuns">Your runs</a> &middot; <a href="/app/MyServices">All my services</a>' }, t);
+      return t;
     },
 
     // ------------------------------------------------------------------ the form
@@ -113,41 +139,31 @@ define([
       this.inputNotes = {};
       this.optionNotes = {};
 
-      domConstruct.empty(this.headNode);
-      domConstruct.create('div', { 'class': 'mpWbTitle', innerHTML: esc(d.label) + '<small>version ' + esc(d.version) + '</small>' }, this.headNode);
-      var links = domConstruct.create('div', { 'class': 'mpWbStatus' }, this.headNode);
-      links.innerHTML = '<a href="' + esc(ServiceStore.editURL(this.path)) + '">Edit</a> &middot; ' +
-        '<a href="/app/ServiceRuns">Runs</a> &middot; <a href="/app/MyServices">All my services</a>';
-
       array.forEach(registry.findWidgets(this.bodyNode), function (w) { w.destroyRecursive(); });
       domConstruct.empty(this.bodyNode);
-      var root = domConstruct.create('div', { 'class': 'mpServiceForm mpSetup' }, this.bodyNode);
+      this._title(d);
+      var root = domConstruct.create('div', { 'class': 'service_form mpServiceForm' }, this.bodyNode);
       if (this.current && d.version !== this.current.version) {
-        domConstruct.create('div', { 'class': 'mpBanner mpBannerWarn', innerHTML: 'This is version ' + esc(d.version) +
+        domConstruct.create('div', { 'class': 'mpBanner mpBannerWarn', style: 'margin-left:10px', innerHTML: 'This is version ' + esc(d.version) +
           '; the current version is ' + esc(this.current.version) + '. <a href="' + esc(ServiceStore.formURL(this.path)) + '">Use the current version</a>' }, root);
       }
-      if (d.description) { domConstruct.create('div', { 'class': 'mpServiceDesc', innerHTML: esc(d.description) }, root); }
-      domConstruct.create('div', { 'class': 'mpCardChain', innerHTML: esc(array.map(Object.keys(p.steps || {}), function (k) {
-        return p.steps[k].module; }).join(' → ')) }, root);
 
       // ---------------------------------------------------------------- inputs
-      var ib = block(root, 'Inputs');
+      var ib = box(root, 'Input');
       array.forEach(form.inputs || [], function (fi) {
         var def = (p.inputs || {})[fi.input];
         if (!def) { return; }
-        var item = domConstruct.create('div', { 'class': 'mpSetupItem' }, ib);
-        domConstruct.create('div', { 'class': 'mpSetupLabel', innerHTML: esc(fi.label || fi.input) +
-          (def.collection ? ' <span class="mpMuted">one or more</span>' : '') }, item);
+        var item = row(ib, esc(fi.label || fi.input) + (def.collection ? ' <span class="mpMuted">(one or more)</span>' : ''));
         var td = (cat.types[def.type] || {});
         var help = fi.help || td.description;
-        if (help) { domConstruct.create('div', { 'class': 'mpMuted', style: 'font-size:11px', innerHTML: esc(help) }, item); }
+        if (help) { domConstruct.create('div', { 'class': 'appsublabel mpMuted', innerHTML: esc(help) }, item); }
         var body = domConstruct.create('div', { innerHTML: '<span class="mpMuted">loading choices...</span>' }, item);
         var probs = domConstruct.create('div', { 'class': 'mpSetupProb' }, item);
         self.inputNotes[fi.input] = domConstruct.create('div', { 'class': 'mpSetupProb' }, item);
         Api.call('GET', '/api/source_options?type=' + encodeURIComponent(def.type) + '&collection=' + (def.collection ? 1 : 0)).then(function (opts) {
           domConstruct.empty(body);
           if (!opts.length) { body.innerHTML = '<span class="mpErr">No data sources available for this type yet.</span>'; return; }
-          var kindSel = new Select({ options: array.map(opts, function (o) { return { value: o.kind, label: esc(o.label) }; }), style: 'width:100%' });
+          var kindSel = new Select({ options: array.map(opts, function (o) { return { value: o.kind, label: esc(o.label) }; }), style: 'width:300px' });
           kindSel.placeAt(body);
           kindSel.startup();
           var edBody = domConstruct.create('div', { style: 'margin-top:5px;' }, body);
@@ -178,13 +194,13 @@ define([
       var opts = form.options || [];
       var steps = form.optional_steps || [];
       if (opts.length || steps.length) {
-        var ob = block(root, 'Options');
+        var ob = box(root, 'Parameters');
         array.forEach(steps, function (o) {
           if (!(p.steps || {})[o.step]) { return; }
-          var row = domConstruct.create('div', { 'class': 'mpSetupItem' }, ob);
+          var r = row(ob);
           var cb = new CheckBox({ checked: o['default'] !== false });
-          cb.placeAt(row);
-          domConstruct.create('label', { innerHTML: ' ' + esc(o.label || o.step) }, row);
+          cb.placeAt(r);
+          domConstruct.create('label', { 'class': 'mpCheckLabel', innerHTML: ' ' + esc(o.label || o.step) }, r);
           if (o['default'] === false) { self.values.disabled.push(o.step); }
           on(cb, 'change', function (v) {
             self.values.disabled = array.filter(self.values.disabled, function (s) { return s !== o.step; });
@@ -198,9 +214,8 @@ define([
           var mod = st && cat.modules[st.module];
           var spec = mod && array.filter(mod.params || [], function (x) { return x.id === parts[2]; })[0];
           if (!spec) { return; }
-          var item = domConstruct.create('div', { 'class': 'mpSetupItem' }, ob);
-          domConstruct.create('div', { 'class': 'mpSetupLabel', innerHTML: esc(o.label || spec.label || spec.id) }, item);
-          if (spec.description) { domConstruct.create('div', { 'class': 'mpMuted', style: 'font-size:11px', innerHTML: esc(spec.description) }, item); }
+          var item = row(ob, esc(o.label || spec.label || spec.id));
+          if (spec.description) { domConstruct.create('div', { 'class': 'appsublabel mpMuted', innerHTML: esc(spec.description) }, item); }
           var prob = domConstruct.create('div', { 'class': 'mpSetupProb' });
           var ed = null;
           ed = ParamEditor.create(spec, o['default'], item, function () {
@@ -216,34 +231,35 @@ define([
       }
 
       // ---------------------------------------------------------------- results
-      var rb = block(root, 'Results');
-      var fItem = domConstruct.create('div', { 'class': 'mpSetupItem' }, rb);
-      domConstruct.create('div', { 'class': 'mpSetupLabel', innerHTML: 'Results folder' }, fItem);
+      var rb = box(root, 'Output');
+      var fItem = row(rb, 'Output Folder');
       this.folder = this._lastFolder();
       var folderSel = new WorkspaceObjectSelector({ type: ['folder'], multi: false, required: true, allowUpload: false,
-        title: 'Select a results folder', selectionText: 'Destination', autoSelectCurrent: false, style: 'width:100%' });
+        title: 'Select an Output Folder', selectionText: 'Destination', autoSelectCurrent: false, style: 'width:300px' });
       folderSel.placeAt(fItem);
       folderSel.startup();
       if (this.folder) { folderSel.set('value', this.folder); }
       on(folderSel, 'change', function (v) { if (v) { self.folder = v; } self.changed(); });
-      var nItem = domConstruct.create('div', { 'class': 'mpSetupItem' }, rb);
-      domConstruct.create('div', { 'class': 'mpSetupLabel', innerHTML: 'Run name' }, nItem);
+      var nItem = row(rb, 'Output Name');
       this.runBox = new ValidationTextBox({ value: RunSetup.defaultRunName(d.id || d.label), regExp: RunSetup.RUN_NAME_RE,
-        required: true, trim: true, intermediateChanges: true, style: 'width:100%',
+        required: true, trim: true, intermediateChanges: true, style: 'width:300px', placeHolder: 'Output Name',
         invalidMessage: 'letters, digits, _ . - (start with a letter or digit, max 56)' });
       this.runBox.placeAt(nItem);
       this.runBox.startup();
       on(this.runBox, 'change', function () { self.changed(); });
       this.previewNode = domConstruct.create('div', { 'class': 'mpPathPreview' }, rb);
 
-      // ---------------------------------------------------------------- check + submit
-      var cb_ = block(root, 'Check');
-      domClass.add(cb_, 'mpSetupRunBlock');
-      this.checkNode = domConstruct.create('div', {}, cb_);
-      var row = domConstruct.create('div', { 'class': 'mpRunRow' }, cb_);
-      this.submitBtn = new Button({ label: 'Submit', 'class': 'mpHeadRun', disabled: true, onClick: lang.hitch(this, 'submit') });
-      this.submitBtn.placeAt(row);
-      this.msgNode = domConstruct.create('div', { 'class': 'mpRunMsg' }, cb_);
+      // ---------------------------------------------------------------- check + submit (the site's submission area)
+      this.checkNode = domConstruct.create('div', { 'class': 'mpFormCheck' }, root);
+      var sub = domConstruct.create('div', { 'class': 'appSubmissionArea' }, this.bodyNode);
+      domConstruct.create('div', { 'class': 'messageContainer workingMessage', style: 'margin-top:10px; text-align:center;',
+        innerHTML: 'Submitting...' }, sub);
+      this.msgNode = domConstruct.create('div', { 'class': 'messageContainer errorMessage', style: 'margin-top:10px; text-align:center;' }, sub);
+      this.doneNode = domConstruct.create('div', { 'class': 'messageContainer submittedMessage', style: 'margin-top:10px; text-align:center;' }, sub);
+      var btns = domConstruct.create('div', { style: 'margin-top:10px; text-align:center;' }, sub);
+      new Button({ label: 'Reset', onClick: lang.hitch(this, 'render') }).placeAt(btns);
+      this.submitBtn = new Button({ label: 'Submit', disabled: true, onClick: lang.hitch(this, 'submit') });
+      this.submitBtn.placeAt(btns);
       this.changed();
     },
 
@@ -263,6 +279,7 @@ define([
     /* Something changed: update the path preview now, and the server check after a pause. */
     changed: function () {
       if (!this.checkNode) { return; }
+      domClass.remove(this.domNode, 'Error');
       var folder = (this.folder || '').replace(/\/+$/, '');
       var run = this.runBox && this.runBox.isValid() ? this.runBox.get('value') : '';
       this.previewNode.innerHTML = folder && run ? esc(folder + '/' + run + '/')
@@ -345,7 +362,8 @@ define([
       var self = this;
       if (!this.readiness().ready || this._submitting) { return; }
       this._submitting = true;
-      this.msgNode.innerHTML = '';
+      domClass.remove(this.domNode, 'Submitted Error');
+      domClass.add(this.domNode, 'Working');
       this.updateSubmit();
       try { window.localStorage.setItem('modpipe.resultsFolder', this.folder); } catch (e) { /* storage blocked */ }
       var b = this.body();
@@ -353,13 +371,17 @@ define([
       b.output_file = this.runBox.get('value');
       Api.call('POST', '/api/submit', b).then(function (res) {
         self._submitting = false;
-        Topic.publish('/navigate', { href: '/app/ServiceRuns?job=' + encodeURIComponent(res.job.id) });
+        domClass.replace(self.domNode, 'Submitted', 'Working');
+        self.doneNode.innerHTML = 'Your run has been submitted successfully. See it on the <a href="/app/ServiceRuns?job=' +
+          encodeURIComponent(res.job.id) + '"><u>Runs page</u></a> to check its status and get the results.';
+        self.updateSubmit();
       }, function (err) {
         self._submitting = false;
+        domClass.replace(self.domNode, 'Error', 'Working');
         self.updateSubmit();
         var list = (err && err.errors) || [];
-        self.msgNode.innerHTML = '<span class="mpErr">' + esc((err && err.error) || 'submission failed') + '</span>' +
-          (list.length ? '<ul class="mpIssueList">' + array.map(list, function (e) { return '<li class="mpSev-error">' + esc(e) + '</li>'; }).join('') + '</ul>' : '');
+        self.msgNode.innerHTML = esc((err && err.error) || 'submission failed') +
+          (list.length ? '<ul class="mpIssueList" style="text-align:left">' + array.map(list, function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>' : '');
       });
     },
 

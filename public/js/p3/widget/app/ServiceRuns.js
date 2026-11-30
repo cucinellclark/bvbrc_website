@@ -19,12 +19,14 @@ define([
 
     buildRendering: function () {
       Api.loadCss();
-      this.domNode = domConstruct.create('div', { 'class': 'mpWorkbench' });
-      var head = domConstruct.create('div', { 'class': 'mpWbHead' }, this.domNode);
-      domConstruct.create('div', { 'class': 'mpWbTitle', innerHTML: 'Service runs' }, head);
-      domConstruct.create('div', { 'class': 'mpWbStatus', innerHTML: '<a href="/app/MyServices">All my services</a> &middot; ' +
-        '<a href="/app/ModularPipeline">Build a service</a>' }, head);
-      this.bodyNode = domConstruct.create('div', { 'class': 'mpWbBody' }, this.domNode);
+      // the site's service-form title block over the (wide) runs view
+      this.domNode = domConstruct.create('div', { 'class': 'PanelForm App mpServicePage mpRunsPage' });
+      var t = domConstruct.create('div', { 'class': 'appTitle' }, this.domNode);
+      domConstruct.create('span', { 'class': 'breadcrumb', innerHTML: 'Services &rsaquo; <a href="/app/MyServices">My Services</a>' }, t);
+      domConstruct.create('h1', { 'class': 'appHeader', innerHTML: 'Runs' }, t);
+      domConstruct.create('p', { innerHTML: 'Runs of your services: each step\'s state, log and results. ' +
+        '<a href="/app/MyServices">All my services</a> &middot; <a href="/app/ModularPipeline">Build a service</a>' }, t);
+      this.bodyNode = domConstruct.create('div', { style: 'padding:6px 14px 14px' }, this.domNode);
     },
 
     api: function (method, path, body) { return Api.call(method, path, body); },

@@ -242,11 +242,20 @@
 .mpPanelTab:hover { background: #eef2f6; }
 .mpPanelTabOn { background: #fff; border-color: #d5d8dc; color: #2a3f54; font-weight: 600; margin-bottom: -1px; }
 .mpHeadService .dijitButtonNode { color: #6a4c93 !important; font-weight: 600; }
-/* a service's own form page (/app/MyService) and the list pages */
-.mpServiceBody { display: flex; justify-content: center; }
-.mpServiceForm { width: 100%; max-width: 720px; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; padding: 8px 18px 0; }
-.mpServiceDesc { margin: 8px 0 4px; color: #333; white-space: pre-wrap; }
-.mpServicePage .mpSetupItem .dijitSelect, .mpServicePage .mpSetupItem .dijitTextBox { max-width: 100%; }
+/* service pages (/app/MyService, /app/MyServices, /app/ServiceRuns): the site's service-form classes
+   (PanelForm App > appTemplate > appTitle, appBox appShadow, paramlabel) plus these few */
+.mpServicePage { height: 100%; box-sizing: border-box; }
+.mpServicePage .appTitle h1 .mpVersionTag { font-size: 12px; font-weight: normal; color: #777; margin-left: 6px; }
+.mpServiceDesc { white-space: pre-wrap; }
+.mpServicePage .mpFormRow { margin: 6px 0 8px; }
+.mpServicePage .mpFormRow > .paramlabel { display: block; margin-bottom: 2px; }
+.mpServicePage .mpCheckLabel { font-size: 13px; text-transform: none; }
+.mpFormCheck { margin: 4px 0 0 10px; font-size: 12px; }
+.mpServiceRow { cursor: pointer; }
+.mpServiceRow:hover { border-color: #34698e; }
+.mpServiceRow .mpRowActs { float: right; font-size: 12px; }
+.mpServiceRow .mpRowActs a { margin-left: 12px; }
+.mpRunsPage .appTitle { max-width: none; margin: 10px 14px 0; }
 .mpServiceCard { display: flex; flex-direction: column; }
 .mpCardActs { margin-top: 8px; display: flex; gap: 14px; font-size: 12px; }
 .mpDetailHead > a { font-size: 12px; }
