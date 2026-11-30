@@ -17,12 +17,12 @@ define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/_base/array', 'dojo/on', 'dojo/dom-class', 'dojo/dom-construct',
   'dojo/request', 'dojo/Deferred', 'dojo/dom-geometry', 'dijit/_WidgetBase', 'dijit/form/Button', 'dijit/form/SimpleTextarea', 'dijit/Dialog',
   '../modpipe/GraphEditor', '../modpipe/RunSetup', '../modpipe/RunsView', '../modpipe/SourceEditor', '../modpipe/ServiceForm',
-  '../../WorkspaceManager'
+  '../modpipe/Api', '../modpipe/ServiceStore'
 ], function (
   declare, lang, array, on, domClass, domConstruct,
   xhr, Deferred, domGeometry, _WidgetBase, Button, SimpleTextarea, Dialog,
   GraphEditor, RunSetup, RunsView, SourceEditor, ServiceForm,
-  WorkspaceManager
+  Api, ServiceStore
 ) {
   var esc = SourceEditor.esc;
   var VIEWS = [['pipelines', 'Pipelines'], ['build', 'Build'], ['runs', 'Runs']];
@@ -46,29 +46,13 @@ define([
 
     // ------------------------------------------------------------------ API
 
-    apiURL: function (path) {
-      var base = (window.App && window.App.modularPipelineServiceURL) || 'http://ash.cels.anl.gov:12003';
-      return base.replace(/\/+$/, '') + path;
-    },
+    apiURL: function (path) { return Api.url(path); },
 
-    api: function (method, path, body) {
-      var headers = { 'Content-Type': 'application/json', 'X-Requested-With': null };
-      if (window.App && window.App.authorizationToken) { headers.Authorization = window.App.authorizationToken; }
-      var opts = { method: method, headers: headers, handleAs: 'json' };
-      if (body !== undefined) { opts.data = JSON.stringify(body); }
-      return xhr(this.apiURL(path), opts).then(null, function (err) {
-        var r = err && err.response && err.response.data;
-        throw (r && (r.errors || r.error)) ? r : { error: 'Cannot reach the modpipe API at ' +
-          ((window.App && window.App.modularPipelineServiceURL) || 'http://ash.cels.anl.gov:12003') + ' (is `modpipe serve` running?)' };
-      });
-    },
+    api: function (method, path, body) { return Api.call(method, path, body); },
 
-    signedIn: function () { return !!(window.App && window.App.authorizationToken); },
+    signedIn: function () { return Api.signedIn(); },
 
-    userId: function () {
-      var u = window.App && window.App.user;
-      return (u && (u.id || u.l_id)) || '';
-    },
+    userId: function () { return Api.userId(); },
 
     // ------------------------------------------------------------------ shell
 
@@ -121,9 +105,25 @@ define([
       this.api('GET', '/api/templates').then(lang.hitch(this, function (rows) {
         this.templates = rows;
         this.renderPipelines();
+        this._openFromURL();
       }), lang.hitch(this, function (err) {
         this.viewNodes.pipelines.innerHTML = '<div class="mpBanner mpBannerErr">' + esc(err.error || err) + '</div>';
       }));
+    },
+
+    /* ?service=<folder>: open that service in Build (Edit on the service pages). */
+    _openFromURL: function () {
+      var m = /[?&]service=([^&#]*)/.exec(window.location.search || '');
+      var path = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).replace(/\/+$/, '') : '';
+      if (!path || path === this._openedFromURL) { return; }
+      this._openedFromURL = path;
+      this.openService(path);
+    },
+
+    /* The router reuses this widget for another URL (it sets state). */
+    _setStateAttr: function (state) {
+      this._set('state', state);
+      if (this._started && this.templates) { this._openFromURL(); }
     },
 
     /* The site's ApplicationContainer (a BorderContainer, with the workspace bar as its bottom region) gives the
@@ -257,33 +257,14 @@ define([
       });
     },
 
-    servicesFolder: function () { return '/' + this.userId() + '/home/services'; },
+    servicesFolder: function () { return ServiceStore.root(); },
 
     defaultServiceFolder: function (label) { return this.servicesFolder() + '/' + ServiceForm.slug(label || 'service'); },
-
-    /* The user's services: the folders in home/services that hold a service.json, newest first. */
-    listServices: function () {
-      var f = this.servicesFolder();
-      return WorkspaceManager.getObject(f, true).then(function () {
-        return WorkspaceManager.getFolderContents(f).then(function (rows) {
-          var dirs = array.filter(rows || [], function (r) { return r.type === 'folder'; });
-          return Promise.all(array.map(dirs, function (r) {
-            return WorkspaceManager.getObject(r.path.replace(/\/+$/, '') + '/service.json').then(function (res) {
-              var d = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-              return d && d.schema === 'modpipe/service/v1' ? { path: r.path.replace(/\/+$/, ''), doc: d } : null;
-            }, function () { return null; });
-          })).then(function (list) {
-            return array.filter(list, function (x) { return x; })
-              .sort(function (a, b) { return (b.doc.updated || '') < (a.doc.updated || '') ? -1 : 1; });
-          });
-        });
-      }, function () { return []; });
-    },
 
     renderServices: function () {
       var node = this.servicesNode;
       if (!node) { return; }
-      this.listServices().then(lang.hitch(this, function (list) {
+      ServiceStore.list().then(lang.hitch(this, function (list) {
         domConstruct.empty(node);
         if (!list.length) {
           domConstruct.create('div', { 'class': 'mpRowItem mpMuted', innerHTML: 'None yet. In Build, "Save service" puts services here.' }, node);
@@ -291,11 +272,13 @@ define([
         }
         list.slice(0, 12).forEach(lang.hitch(this, function (x) {
           var it = domConstruct.create('div', { 'class': 'mpRowItem', title: x.path, innerHTML:
-            '<b>' + esc(x.doc.label) + '</b> <span class="mpMuted">v' + esc(x.doc.version) + ' &middot; ' +
-            esc(array.map(x.doc.pipeline && x.doc.pipeline.steps ? Object.keys(x.doc.pipeline.steps) : [], function (k) {
-              return x.doc.pipeline.steps[k].module; }).join(' → ')) + ' &middot; ' +
-            esc(String(x.doc.updated || '').replace('T', ' ').replace(/[+Z].*$/, '')) + '</span>' }, node);
-          on(it, 'click', lang.hitch(this, 'openService', x.path));
+            '<b>' + esc(x.label) + '</b> <span class="mpMuted">v' + esc(x.version) + ' &middot; ' +
+            esc(String(x.updated || '').replace('T', ' ').replace(/[+Z].*$/, '')) + '</span> ' +
+            '<a href="' + esc(ServiceStore.formURL(x.path)) + '" class="mpRowLink">open form</a>' }, node);
+          on(it, 'click', lang.hitch(this, function (evt) {
+            if (evt.target && evt.target.tagName === 'A') { return; }
+            this.openService(x.path);
+          }));
         }));
       }), function (err) {
         node.innerHTML = '<div class="mpRowItem mpMuted">' + esc((err && (err.error || err.message)) || 'could not list your services') + '</div>';
@@ -432,9 +415,7 @@ define([
     /* Open a saved service in Build, with the service form panel showing. */
     openService: function (path) {
       var self = this;
-      return WorkspaceManager.getObject(path + '/service.json').then(function (res) {
-        var d = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-        if (!d || d.schema !== 'modpipe/service/v1') { throw new Error('not a modpipe service'); }
+      return ServiceStore.read(path).then(function (d) {
         return self._openIn({ kind: 'service', label: path }, function (g) {
           var p = JSON.parse(JSON.stringify(d.pipeline));
           var form = d.form || {};
@@ -533,6 +514,8 @@ define([
         self.rerenderPanel();
         self.graph.flash('Saved ' + s.label + ', version ' + res.version, true);
         if (self.servicesNode) { self.renderServices(); }
+        ServiceStore.touch(res.path, s.label);
+        ServiceStore.changed();
         return res;
       }, function (err) {
         self._savingService = false;

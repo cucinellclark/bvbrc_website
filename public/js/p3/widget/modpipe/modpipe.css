@@ -242,3 +242,8 @@
 .mpPanelTab:hover { background: #eef2f6; }
 .mpPanelTabOn { background: #fff; border-color: #d5d8dc; color: #2a3f54; font-weight: 600; margin-bottom: -1px; }
 .mpHeadService .dijitButtonNode { color: #6a4c93 !important; font-weight: 600; }
+/* a service's own form page (/app/MyService) and the list pages */
+.mpServiceBody { display: flex; justify-content: center; }
+.mpServiceForm { width: 100%; max-width: 720px; background: #fff; border: 1px solid #d5d8dc; border-radius: 6px; padding: 8px 18px 0; }
+.mpServiceDesc { margin: 8px 0 4px; color: #333; white-space: pre-wrap; }
+.mpServicePage .mpSetupItem .dijitSelect, .mpServicePage .mpSetupItem .dijitTextBox { max-width: 100%; }
