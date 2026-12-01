@@ -116,7 +116,18 @@ define([
       var path = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).replace(/\/+$/, '') : '';
       if (!path || path === this._openedFromURL) { return; }
       this._openedFromURL = path;
-      this.openService(path);
+      var self = this;
+      this.openService(path).then(function () { self._settleLayout(); }, function () { /* openService showed the error */ });
+    },
+
+    /* A page opened straight into Build can be laid out a moment after the pipeline loads: size the graph and
+       fit the pipeline again once the page has settled. */
+    _settleLayout: function () {
+      var self = this;
+      setTimeout(function () {
+        self._sizeGraph();
+        if (self.graph) { self.graph.fit(); }
+      }, 300);
     },
 
     _openFromChat: function () {
@@ -139,7 +150,9 @@ define([
         return true;
       }
       this.chatSessionId = handed.chat_session_id || null;
-      this.openPipeline(handed.pipeline, { kind: 'chat', label: handed.name || handed.pipeline.name || '' });
+      var self = this;
+      this.openPipeline(handed.pipeline, { kind: 'chat', label: handed.name || handed.pipeline.name || '' })
+        .then(function () { self._settleLayout(); });
       return true;
     },
 
@@ -162,7 +175,13 @@ define([
       if (!main) { return; }
       var body = this.bodyNode;
       var cs = window.getComputedStyle(body);
-      var avail = body.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      var pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      var avail = body.clientHeight - pad;
+      // Before the site's container has given the page its size (a fresh tab opened straight into Build, e.g.
+      // ?from_chat= or ?service=), the body is as tall as its content and the graph would be laid out over a
+      // very tall box, the pipeline fitted into its middle.  Never use more than the window has left below it.
+      var inWindow = window.innerHeight - body.getBoundingClientRect().top - pad;
+      if (inWindow > 0 && inWindow < avail) { avail = inWindow; }
       var used = this.bannerNode.offsetHeight;
       var n = this.viewNodes.build;
       array.forEach(n.childNodes, function (c) { if (c.nodeType === 1 && !c.contains(main)) { used += c.offsetHeight; } });
