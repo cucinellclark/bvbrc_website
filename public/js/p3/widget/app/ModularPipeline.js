@@ -107,13 +107,40 @@ define([
       }));
     },
 
-    /* ?service=<folder>: open that service in Build (Edit on the service pages). */
+    /* ?service=<folder>: open that service in Build (Edit on the service pages).
+       ?from_chat=<key>: open a pipeline the Copilot chat handed over (its pipeline card's Open in builder,
+       prototype): read once from localStorage and removed. */
     _openFromURL: function () {
+      if (this._openFromChat()) { return; }
       var m = /[?&]service=([^&#]*)/.exec(window.location.search || '');
       var path = m ? decodeURIComponent(m[1].replace(/\+/g, ' ')).replace(/\/+$/, '') : '';
       if (!path || path === this._openedFromURL) { return; }
       this._openedFromURL = path;
       this.openService(path);
+    },
+
+    _openFromChat: function () {
+      var m = /[?&]from_chat=([^&#]*)/.exec(window.location.search || '');
+      var key = m ? decodeURIComponent(m[1]) : '';
+      if (!key || key === this._openedFromChat) { return false; }
+      this._openedFromChat = key;
+      var storeKey = 'modpipe:from_chat:' + key;
+      var handed = null;
+      try {
+        handed = JSON.parse(window.localStorage.getItem(storeKey) || 'null');
+        window.localStorage.removeItem(storeKey);
+      } catch (e) {
+        handed = null;
+      }
+      if (!handed || !handed.pipeline || handed.pipeline.schema !== 'modpipe/pipeline/v1') {
+        this.bannerNode.innerHTML = '<div class="mpBanner mpBannerErr">The pipeline from the chat is no longer ' +
+          'here (it is handed over once, in the browser that has the chat). Press Open in builder on the chat\u2019s ' +
+          'card again.</div>';
+        return true;
+      }
+      this.chatSessionId = handed.chat_session_id || null;
+      this.openPipeline(handed.pipeline, { kind: 'chat', label: handed.name || handed.pipeline.name || '' });
+      return true;
     },
 
     /* The router reuses this widget for another URL (it sets state). */
@@ -325,7 +352,8 @@ define([
       this.originNode.innerHTML = sv && sv.path ? 'service, version ' + esc(sv.version) + ' &middot; ' + esc(sv.path)
         : o.kind === 'template' ? 'from curated pipeline &ldquo;' + esc(o.label) + '&rdquo;'
         : o.kind === 'saved' ? esc(o.label)
-          : o.kind === 'run' ? 'from run ' + esc(o.label) : o.kind === 'blank' ? 'new pipeline' : '';
+          : o.kind === 'run' ? 'from run ' + esc(o.label) : o.kind === 'blank' ? 'new pipeline'
+            : o.kind === 'chat' ? 'from the Copilot chat' + (o.label ? ' &ldquo;' + esc(o.label) + '&rdquo;' : '') : '';
     },
 
     /* Open a pipeline in Build: load(graph) returns a promise; the run name is reset for the new pipeline. */
@@ -391,6 +419,10 @@ define([
       this.service = { id: null, label: p.name || '', description: p.description || '', path: null, version: 0, folder: null,
         labels: { inputs: {}, help: {}, options: {}, steps: {} } };
       this.service.folder = this.defaultServiceFolder(this.service.label);
+      // Opened from the Copilot chat's card: the saved service records that chat (the two-way link).
+      if (this.origin && this.origin.kind === 'chat' && this.chatSessionId) {
+        this.service.chat_session_id = this.chatSessionId;
+      }
       return this.service;
     },
 

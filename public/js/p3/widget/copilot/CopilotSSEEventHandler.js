@@ -421,6 +421,15 @@ define([
     },
 
     /**
+     * Formats 'pipeline_ready' event (pipeline builder, prototype).
+     * Returns null: CopilotApi.js forwards the card via onData() and
+     * ChatMessage renders it as a PipelineCard.
+     */
+    format_pipeline_ready: function(data) {
+      return null;
+    },
+
+    /**
      * Formats 'plan_created' event (planning agent produced a plan)
      */
     format_plan_created: function(data) {

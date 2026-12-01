@@ -541,6 +541,14 @@ define([
                                     }
                                     break;
 
+                                case 'pipeline_ready':
+                                    // The pipeline builder checked a pipeline: its card
+                                    // (Open in builder) goes under the answer.
+                                    if (parsed.card && onData) {
+                                        onData('', { card: parsed.card });
+                                    }
+                                    break;
+
                                 case 'plan_step_started':
                                 case 'plan_step_completed':
                                 case 'plan_step_failed':

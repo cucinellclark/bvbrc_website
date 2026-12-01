@@ -15,9 +15,10 @@ define([
   './ClarificationChips', // Clarification chips for planning agent questions
   './ExecutionBlockedCard', // one-shot "Submit this job" card (plan mode refusals)
   './CursorDownload', // pages data-API downloads past the 25,000-row cap
-  './ProgressView' // live progress steps and the "What I did" section
+  './ProgressView', // live progress steps and the "What I did" section
+  './PipelineCard' // pipeline builder's checked pipeline, with Open in builder (prototype)
 ], function (
-  declare, domConstruct, on, topic, lang, Deferred, request, markdownit, linkAttributes, Dialog, WorkspaceManager, WorkspacePathUtils, PlanCard, ClarificationChips, ExecutionBlockedCard, CursorDownload, ProgressView
+  declare, domConstruct, on, topic, lang, Deferred, request, markdownit, linkAttributes, Dialog, WorkspaceManager, WorkspacePathUtils, PlanCard, ClarificationChips, ExecutionBlockedCard, CursorDownload, ProgressView, PipelineCard
 ) {
   // A view change (options dialog or the card's toggle) re-renders every
   // open chat through the container.
@@ -639,6 +640,9 @@ define([
           case 'execution_blocked':
             this.renderExecutionBlockedCard(messageDiv);
             break;
+          case 'pipeline':
+            this.renderPipelineCard(messageDiv);
+            break;
         }
       }
 
@@ -1155,6 +1159,27 @@ define([
         card.startup();
       } catch (e) {
         console.error('[ChatMessage] Error rendering execution blocked card:', e);
+      }
+    },
+
+    /**
+     * Render the pipeline builder's card (prototype): the checked pipeline
+     * and an Open in builder button.
+     * @param {HTMLElement} parentNode - The message content node to append to.
+     */
+    renderPipelineCard: function (parentNode) {
+      try {
+        var card = new PipelineCard({
+          cardPayload: (this.message.card && this.message.card.card_payload) || {},
+          sessionId: this.message.session_id || this.sessionId || null
+        });
+        var container = domConstruct.create('div', {
+          'class': 'pipeline-card-container'
+        }, parentNode);
+        card.placeAt(container);
+        card.startup();
+      } catch (e) {
+        console.error('[ChatMessage] Error rendering pipeline card:', e);
       }
     },
 

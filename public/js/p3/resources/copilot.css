@@ -3558,3 +3558,146 @@ a.workspace-path-chip:hover {
 }
 .pv-summary-head:hover .pv-summary-title { text-decoration: underline; }
 .pv-summary .pv-rows { margin: 4px 0 2px 18px; }
+
+/* Pipeline Card (pipeline builder prototype, service-builder branch):
+   the checked pipeline under a builder answer, with Open in builder. */
+.pipeline-card-container {
+    margin-top: 8px;
+}
+
+.copilotPipelineCard {
+    border: 1px solid #99f6e4;
+    border-left: 4px solid #0d9488;
+    border-radius: 8px;
+    background: #f0fdfa;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: #1f2937;
+}
+
+.copilotPipelineCard-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.copilotPipelineCard-title {
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.copilotPipelineCard-badge {
+    flex-shrink: 0;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.copilotPipelineCard-badge.is-ok {
+    background: #ccfbf1;
+    color: #115e59;
+}
+
+.copilotPipelineCard-badge.is-bad {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.copilotPipelineCard-desc {
+    margin-top: 4px;
+    color: #4b5563;
+}
+
+.copilotPipelineCard-chain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin: 8px 0;
+}
+
+.copilotPipelineCard-step {
+    border: 1px solid #5eead4;
+    border-radius: 6px;
+    background: #ffffff;
+    padding: 2px 8px;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.copilotPipelineCard-arrow {
+    color: #0d9488;
+}
+
+.copilotPipelineCard-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 10px;
+    margin: 0 0 8px;
+}
+
+.copilotPipelineCard-facts dt {
+    color: #6b7280;
+    font-weight: 600;
+}
+
+.copilotPipelineCard-facts dd {
+    margin: 0;
+    word-break: break-word;
+}
+
+.copilotPipelineCard-errors {
+    margin: 0 0 8px;
+    padding-left: 18px;
+    color: #991b1b;
+    font-size: 12px;
+}
+
+.copilotPipelineCard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.copilotPipelineCard-open,
+.copilotPipelineCard-copy {
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.copilotPipelineCard-open {
+    border: 1px solid #0d9488;
+    background: #0d9488;
+    color: #ffffff;
+}
+
+.copilotPipelineCard-open:hover {
+    background: #0f766e;
+}
+
+.copilotPipelineCard-copy {
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    color: #374151;
+}
+
+.copilotPipelineCard-copy:hover {
+    background: #f3f4f6;
+}
+
+.copilotPipelineCard-open:disabled,
+.copilotPipelineCard-copy:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.copilotPipelineCard-note {
+    color: #6b7280;
+    font-size: 12px;
+}
