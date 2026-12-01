@@ -9,5 +9,6 @@
   "enableDevTools": false,
   "cartoBasemapApiKey": "",
   "enableThrottleRetry": false,
-  "fastaFormatPresetsPath": ""
+  "fastaFormatPresetsPath": "",
+  "modularPipelineServiceURL": "http://ash.cels.anl.gov:12003"
 }

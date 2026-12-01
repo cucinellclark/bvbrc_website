@@ -164,7 +164,9 @@ app.use(function (req, res, next) {
     cartoBasemapApiKey: config.get('cartoBasemapApiKey') || '',
     queryLoggingEnabled: !!config.get('queryLogDir'),
     enableThrottleRetry: config.get('enableThrottleRetry') || false,
-    fastaFormatPresetsPath: config.get('fastaFormatPresetsPath') || ''
+    fastaFormatPresetsPath: config.get('fastaFormatPresetsPath') || '',
+    // Modular Pipeline prototype: URL of the modpipe API (ModularService `bin/modpipe serve`)
+    modularPipelineServiceURL: config.get('modularPipelineServiceURL') || 'http://ash.cels.anl.gov:12003'
   };
   // console.log("Application Options: ", req.applicationOptions);
   next();
