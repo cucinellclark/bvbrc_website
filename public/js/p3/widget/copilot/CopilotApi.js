@@ -279,6 +279,10 @@ define([
             if (params.execution_mode === 'plan' || params.execution_mode === 'execute') {
                 data.execution_mode = params.execution_mode;
             }
+            // Builder button (prototype) — a write-through like execution_mode.
+            if (params.chat_mode === 'normal' || params.chat_mode === 'builder') {
+                data.chat_mode = params.chat_mode;
+            }
             // One-shot execute: this turn runs in execute mode; the stored
             // session mode is left untouched.
             if (params.execute_once === true) {
@@ -844,6 +848,31 @@ define([
                 handleAs: 'json'
             }).catch(function(error) {
                 console.error('Error updating session execution mode:', error);
+                throw error;
+            });
+        },
+
+        /**
+         * Persist the Builder button (chat mode) for a session (prototype).
+         * @param {string} sessionId
+         * @param {'normal'|'builder'} mode
+         */
+        setSessionChatMode: function(sessionId, mode) {
+            if (!this._checkLoggedIn()) return Promise.reject('Not logged in');
+            var _self = this;
+            return request.post(this.apiUrlBase + '/update-session-chat-mode', {
+                data: JSON.stringify({
+                    session_id: sessionId,
+                    chat_mode: mode,
+                    user_id: _self.user_id
+                }),
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: authHeader()
+                },
+                handleAs: 'json'
+            }).catch(function(error) {
+                console.error('Error updating session chat mode:', error);
                 throw error;
             });
         },

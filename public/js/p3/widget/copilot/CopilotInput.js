@@ -45,6 +45,16 @@ define([
       modeToggleNode: null,
       modeOptionNodes: null,
 
+      /**
+       * Builder button (prototype, service-builder branch).
+       * 'normal' (default): the router picks the agent.  'builder': every
+       * message goes to the pipeline builder agent, which composes a tool
+       * chain from ModularService modules.  Persisted on the session
+       * (chat_sessions.chat_mode); the gateway reads it on every turn.
+       */
+      chatMode: 'normal',
+      builderToggleNode: null,
+
       statePrompt: null,
 
       /** Plan step context waiting for user input (set by needs_input event) */
@@ -789,6 +799,7 @@ define([
         }, wrapperDiv);
         on(this.imageUploadInput, 'change', lang.hitch(this, this._handleImageUploadChange));
 
+        this._buildBuilderToggle(composerRow);
         this._buildModeToggle(composerRow);
 
         var textAreaWrapper = domConstruct.create('div', {
@@ -806,6 +817,7 @@ define([
         // Publish the initial (plan) mode so PlanCard / ChatMessage can
         // read window.App.copilotExecutionMode before any toggle click.
         this.setExecutionMode(this.executionMode, { silent: true });
+        this.setChatMode(this.chatMode, { silent: true });
 
         this.submitButton = new Button({
             label: '<i class="fa icon-arrow-up"></i>',
@@ -841,6 +853,11 @@ define([
             // Restore the stored Plan/Execute state for this session.
             this.setExecutionMode(
               (data && data.execution_mode === 'execute') ? 'execute' : 'plan',
+              { silent: true }
+            );
+            // ...and its Builder button state.
+            this.setChatMode(
+              (data && data.chat_mode === 'builder') ? 'builder' : 'normal',
               { silent: true }
             );
         })));
@@ -1273,6 +1290,8 @@ define([
         // Every new session starts in plan mode; the gateway writes the
         // same default when it creates the session document.
         this.setExecutionMode('plan', { silent: true });
+        // ...and as a normal chat (Builder off).
+        this.setChatMode('normal', { silent: true });
 
         // If an SSE stream was in progress, reset the submit state so the
         // input is re-enabled for the new session.
@@ -1413,11 +1432,86 @@ define([
             this._composerNode.classList.remove('copilotComposer--execute');
           }
         }
-        if (this.textArea) {
-          this.textArea.set('placeholder', mode === 'execute'
-            ? 'Ask anything\u2026 (execute mode)'
-            : 'Ask anything\u2026 (plan mode)');
+        this._applyPlaceholder();
+      },
+
+      /** The textarea placeholder for the current Builder and Plan/Execute state. */
+      _applyPlaceholder: function() {
+        if (!this.textArea) { return; }
+        if (this.chatMode === 'builder') {
+          this.textArea.set('placeholder', 'Describe the tool chain you want to build\u2026 (builder mode)');
+          return;
         }
+        this.textArea.set('placeholder', this.executionMode === 'execute'
+          ? 'Ask anything\u2026 (execute mode)'
+          : 'Ask anything\u2026 (plan mode)');
+      },
+
+      /**
+       * Builds the Builder button in the composer row (prototype).
+       */
+      _buildBuilderToggle: function(composerRow) {
+        var _self = this;
+        this.builderToggleNode = domConstruct.create('button', {
+          type: 'button',
+          className: 'copilotBuilderToggle',
+          'aria-pressed': 'false',
+          title: 'Builder mode \u2014 every message goes to the pipeline builder, which puts together a ' +
+            'tool chain (a reusable service) from individual tools. It never runs jobs.',
+          innerHTML: 'Builder'
+        }, composerRow);
+        on(this.builderToggleNode, 'click', function() {
+          _self.setChatMode(_self.chatMode === 'builder' ? 'normal' : 'builder');
+        });
+      },
+
+      _applyChatModeToDom: function() {
+        var builder = this.chatMode === 'builder';
+        if (this.builderToggleNode) {
+          this.builderToggleNode.setAttribute('aria-pressed', builder ? 'true' : 'false');
+          this.builderToggleNode.classList.toggle('copilotBuilderToggle--active', builder);
+        }
+        if (this._composerNode) {
+          this._composerNode.classList.toggle('copilotComposer--builder', builder);
+        }
+        this._applyPlaceholder();
+      },
+
+      /**
+       * Turns builder mode on or off for this chat (prototype).
+       * Same persistence rules as setExecutionMode.
+       *
+       * @param {'normal'|'builder'} mode
+       * @param {Object} [opts]
+       * @param {boolean} [opts.silent] - Do not persist to the backend.
+       * @returns {Promise}
+       */
+      setChatMode: function(mode, opts) {
+        opts = opts || {};
+        var next = mode === 'builder' ? 'builder' : 'normal';
+        var previous = this.chatMode;
+        this.chatMode = next;
+        this._applyChatModeToDom();
+        topic.publish('CopilotChatModeChanged', { sessionId: this.sessionId, mode: next });
+
+        if (opts.silent || !this.copilotApi || !this.sessionId) {
+          return Promise.resolve(next);
+        }
+        // A brand-new chat has no session document yet: the first send
+        // carries chat_mode as a write-through (see setExecutionMode).
+        if (this.new_chat && !this.session_registered) {
+          return Promise.resolve(next);
+        }
+        var _self = this;
+        return this.copilotApi.setSessionChatMode(this.sessionId, next).then(function() {
+          return next;
+        }).catch(function(error) {
+          console.warn('[CopilotInput] Failed to persist chat mode, reverting', error);
+          _self.chatMode = previous;
+          _self._applyChatModeToDom();
+          topic.publish('CopilotChatModeChanged', { sessionId: _self.sessionId, mode: previous });
+          throw error;
+        });
       },
 
       /**
@@ -2042,7 +2136,8 @@ define([
           systemPrompt: systemPrompt,
           model: submitModel,
           save_chat: true,
-          execution_mode: this.executionMode
+          execution_mode: this.executionMode,
+          chat_mode: this.chatMode
       };
       if (submitOpts.target_agent) {
         params.target_agent = submitOpts.target_agent;

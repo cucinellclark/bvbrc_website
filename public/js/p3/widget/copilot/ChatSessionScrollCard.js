@@ -178,7 +178,8 @@ define([
                                 title: _self.session.title || 'New Chat',
                                 messages: messages,
                                 active_job_id: res.active_job_id || null,
-                                execution_mode: res.execution_mode || _self.session.execution_mode || 'plan'
+                                execution_mode: res.execution_mode || _self.session.execution_mode || 'plan',
+                                chat_mode: res.chat_mode || _self.session.chat_mode || 'normal'
                             });
                             topic.publish('ChatSessionTitleUpdated', {
                                 sessionId: _self.session.session_id,
