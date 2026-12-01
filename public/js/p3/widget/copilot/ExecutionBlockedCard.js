@@ -77,6 +77,7 @@ define([
     _toolLabel: function (tool) {
       if (tool === 'submit_gowe_job') { return 'Job'; }
       if (tool === 'create_group' || tool === 'edit_group') { return 'Group'; }
+      if (tool === 'modpipe_run_service') { return 'Service run'; }   // pipeline builder prototype
       return tool || 'Action';
     },
 
@@ -92,7 +93,17 @@ define([
 
     // "Submit these 3 jobs?" / "Submit this job?" / "Create this group?" /
     // "Run these 4 actions?"
+    _onlyServiceRuns: function () {
+      return this.blockedActions.length > 0 && this.blockedActions.every(function (a) {
+        return a && a.tool === 'modpipe_run_service';
+      });
+    },
+
     _questionText: function () {
+      if (this._onlyServiceRuns()) {
+        var r = this.blockedActions.length;
+        return r === 1 ? 'Start this run?' : 'Start these ' + r + ' runs?';
+      }
       var c = this._counts();
       if (c.jobs && c.groups) {
         var n = c.jobs + c.groups;
@@ -108,6 +119,9 @@ define([
     },
 
     _yesLabel: function () {
+      if (this._onlyServiceRuns()) {
+        return this.blockedActions.length === 1 ? 'Yes, start it' : 'Yes, start them';
+      }
       var c = this._counts();
       if (c.jobs && c.groups) { return 'Yes, run them'; }
       if (c.groups) {

@@ -1572,6 +1572,9 @@ define([
         });
         var hasSubmit = !!tools.submit_gowe_job;
         var hasGroup = !!tools.create_group;
+        if (tools.modpipe_run_service && !hasSubmit && !hasGroup) {
+          return 'Start the service run exactly as you prepared it above.';
+        }
         if (hasSubmit && hasGroup) {
           return 'Execute mode is on for this message. Submit the job and create the group exactly as you prepared them above.';
         }
