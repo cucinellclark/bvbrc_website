@@ -3701,3 +3701,42 @@ a.workspace-path-chip:hover {
     color: #6b7280;
     font-size: 12px;
 }
+
+.copilotPipelineCard-save {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.copilotPipelineCard-save label {
+    color: #6b7280;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.copilotPipelineCard-name {
+    flex: 1 1 200px;
+    min-width: 160px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 13px;
+}
+
+.copilotPipelineCard-saved {
+    margin-top: 8px;
+    color: #115e59;
+}
+
+.copilotPipelineCard-saved a {
+    color: #0f766e;
+    font-weight: 600;
+}
+
+.copilotPipelineCard-hint {
+    margin-top: 2px;
+    color: #6b7280;
+    font-size: 12px;
+}
