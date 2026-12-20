@@ -1441,6 +1441,23 @@ define([
           Topic.publish('/navigate', { href: '/view/Gexf/?' + '&path=' + encodePath(selection[0].path) });
       }, true);
 
+      // Draw a chart from a table file (widget/viewer/Visualize).
+      this.actionPanel.addAction('VisualizeTable', 'fa icon-bar-chart fa-2x', {
+        label: 'CHART',
+        multiple: false,
+        validTypes: ['csv', 'tsv', 'txt', 'diffexp_input_data', 'diffexp_input_metadata', 'json', 'unspecified'],
+        shouldShow: function (selection) {
+          if (!selection || selection.length !== 1 || !selection[0].name) return false;
+          var item = selection[0];
+          if (/\.chart\.json$/i.test(item.name)) return true;
+          if (item.type === 'json') return false;
+          return item.type === 'csv' || item.type === 'tsv' || /\.(tsv|csv|tab|txt|vcf)$/i.test(item.name);
+        },
+        tooltip: 'Draw a chart from this table'
+      }, function (selection) {
+        Topic.publish('/navigate', { href: '/view/Visualize' + encodePath(selection[0].path) });
+      }, false);
+
       this.actionPanel.addAction('ViewAlignmentJson', 'fa icon-alignment fa-2x', {
         label: 'ALIGNMENT',
         multiple: false,
@@ -3002,6 +3019,9 @@ define([
         if (obj.name && obj.name.endsWith('.gexf')) {
           tempType = 'gexf';
         }
+        if (obj.name && /\.chart\.json$/i.test(obj.name)) {
+          tempType = 'saved_chart';
+        }
 
         switch (tempType) {
           case 'folder':
@@ -3018,6 +3038,10 @@ define([
             break;
           case 'gexf':
             Topic.publish('/navigate', { href: '/view/Gexf/?&path=' + encodePath(this.path) });
+            return;
+          case 'saved_chart':
+            // a chart saved from the chart editor reopens there
+            Topic.publish('/navigate', { href: '/view/Visualize' + encodePath(this.path) });
             return;
           case 'genome_group':
             panelCtor = window.App.getConstructor('p3/widget/viewer/WSGenomeGroup');

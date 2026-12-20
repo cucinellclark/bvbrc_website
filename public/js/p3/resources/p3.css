@@ -1839,3 +1839,66 @@ body footer.main-footer ul.left {
         zoom: .8;
     }
 }
+
+/* Charts from workspace files (widget/viz, widget/viewer/Visualize) */
+.viz-chart { position: relative; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; }
+.viz-svg { display: block; max-width: 100%; }
+.viz-note { font-size: 12px; color: #666666; margin: 2px 10px; }
+.viz-message { font-size: 13px; color: #191919; padding: 14px 16px; }
+.viz-error { color: #9c2b2b; }
+.viz-tooltip {
+  position: absolute; z-index: 5; pointer-events: none; max-width: 320px;
+  background: #ffffff; border: 1px solid rgba(11, 11, 11, 0.15); border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); padding: 6px 9px; font-size: 12px; line-height: 1.5;
+}
+.viz-tooltip-title { font-weight: 600; overflow-wrap: anywhere; }
+.viz-tooltip-row { display: flex; align-items: baseline; gap: 6px; color: #666666; }
+.viz-tooltip-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+.viz-tooltip-key { flex: 1 1 auto; overflow-wrap: anywhere; }
+.viz-tooltip-value { color: #191919; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.viz-header { padding: 0; border-bottom: 1px solid #e7e7e7; overflow: hidden; }
+.viz-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; }
+.viz-bar-names { flex: 1 1 320px; min-width: 0; font-size: 13px; }
+.viz-bar-file { font-weight: 600; overflow-wrap: anywhere; }
+.viz-bar-meta { color: #666666; margin-left: 12px; font-size: 12px; }
+.viz-bar-buttons { display: flex; align-items: center; gap: 6px; }
+.viz-saved-note { font-size: 12px; color: #006c10; margin-right: 6px; }
+.viz-form { padding: 0; border-right: 1px solid #e7e7e7; background: #f9f9f9; }
+.viz-stage { padding: 12px; background: #ffffff; }
+.viz-form-body { padding: 10px 12px 20px; font-size: 13px; }
+.viz-field { display: block; margin: 8px 0; }
+.viz-field-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
+.viz-field select, .viz-field input[type="text"], .viz-field input[type="number"],
+.viz-save-row input[type="text"] {
+  width: 100%; box-sizing: border-box; padding: 5px 6px; font-size: 13px;
+  border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919;
+}
+.viz-section { margin: 16px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #666666; }
+.viz-hint { font-size: 12px; color: #666666; margin: 4px 0 0; }
+.viz-checks { max-height: 190px; overflow-y: auto; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; padding: 4px 6px; }
+.viz-check { display: block; padding: 2px 0; overflow-wrap: anywhere; }
+.viz-option-check { margin: 8px 0; }
+.viz-button {
+  font-size: 12px; padding: 5px 10px; border: 1px solid #c2c2c2; border-radius: 4px;
+  background: #ffffff; color: #191919; cursor: pointer;
+}
+.viz-button:hover { background: #f1f1f1; }
+.viz-button:disabled { opacity: 0.6; cursor: default; }
+.viz-button-primary { background: #1b64be; border-color: #1b64be; color: #ffffff; }
+.viz-button-primary:hover { background: #1757ac; }
+.viz-save { width: 420px; max-width: 80vw; font-size: 13px; }
+.viz-save-row { display: block; margin: 8px 0; }
+.viz-save-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
+.viz-save-check { display: block; margin: 10px 0 4px; }
+.viz-save-hint { font-size: 12px; color: #666666; margin: 6px 0; }
+.viz-save-status { font-size: 12px; min-height: 18px; margin: 8px 0; color: #191919; }
+.viz-save-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A chart drawn under a chart link in a Copilot answer */
+.copilot-chart { margin: 8px 0 12px; border: 1px solid #e7e7e7; border-radius: 8px; background: #ffffff; overflow: hidden; }
+.copilot-chart-body { min-height: 120px; }
+.copilot-chart-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid #e7e7e7; background: #f9f9f9; font-size: 12px; }
+.copilot-chart-bar .viz-saved-note { color: #006c10; }
+.copilot-chart-spacer { flex: 1 1 auto; }
+.copilot-chart-bar a.viz-button { text-decoration: none; }

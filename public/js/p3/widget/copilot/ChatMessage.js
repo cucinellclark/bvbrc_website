@@ -299,6 +299,121 @@ define([
       });
     },
 
+    /**
+     * A link to the chart editor (/view/Visualize/<file>#spec=..., returned by
+     * the visualize_file tool) also gets the chart itself, drawn under the
+     * paragraph that holds the link.  The drawing code and the file are only
+     * fetched when the chart scrolls into view, so reopening a long chat does
+     * not load every file at once.  The link is made site-relative: tool
+     * links name the public site, and the chart should open on this one.
+     * @private
+     */
+    _decorateChartLinks: function (contentNode) {
+      if (!contentNode || typeof contentNode.querySelectorAll !== 'function') {
+        return;
+      }
+      var links = contentNode.querySelectorAll('a[href*="/view/Visualize/"]');
+      var seen = {};
+      var drawn = 0;
+      for (var i = 0; i < links.length && drawn < 4; i++) {
+        var link = links[i];
+        var m = /^(?:https?:\/\/[^\/?#]+)?(\/view\/Visualize\/[^?#]+(?:#.*)?)$/.exec(link.getAttribute('href') || '');
+        if (!m) continue;
+        link.setAttribute('href', m[1]);
+        if (seen[m[1]]) continue;
+        seen[m[1]] = true;
+        drawn++;
+        var block = link.closest ? link.closest('p, li') : null;
+        var holder = domConstruct.create('div', { 'class': 'copilot-chart' });
+        var body = domConstruct.create('div', { 'class': 'copilot-chart-body' }, holder);
+        domConstruct.create('div', { 'class': 'viz-message', innerHTML: 'Chart' }, body);
+        if (block && block.tagName.toLowerCase() === 'li') {
+          block.appendChild(holder);
+        } else {
+          var anchor = block || link;
+          anchor.parentNode.insertBefore(holder, anchor.nextSibling);
+        }
+        this._drawChartWhenVisible(holder, body, m[1]);
+      }
+    },
+
+    _drawChartWhenVisible: function (holder, body, href) {
+      var started = false;
+      var start = function () {
+        if (started) return;
+        started = true;
+        // An answer is redrawn while it streams; wait until this copy has settled.
+        setTimeout(function () {
+          if (!document.body.contains(holder)) return;
+          require(['p3/widget/viz/Recipes', 'p3/widget/viz/ChartView'], function (Recipes, ChartView) {
+            var parsed = Recipes.parseLink(href);
+            var fail = function (text) {
+              body.innerHTML = '';
+              domConstruct.create('div', { 'class': 'viz-message viz-error' }, body).textContent = text;
+            };
+            if (!parsed) {
+              fail('This chart link could not be read.');
+              return;
+            }
+            body.firstChild.textContent = 'Reading ' + parsed.path.split('/').pop() + '…';
+            ChartView.load(parsed.path).then(function (loaded) {
+              if (!document.body.contains(holder)) return;
+              var checked = parsed.spec ? Recipes.validateSpec(parsed.spec, loaded.table) : null;
+              var spec = (checked && checked.ok) ? checked.spec : null;
+              if (!spec && checked) {
+                fail('This chart could not be drawn: ' + checked.errors.join(' ') + ' Open the link to choose columns in the editor.');
+                return;
+              }
+              spec = spec || Recipes.suggest(loaded.table);
+              if (!spec) {
+                fail('This file has no columns a chart can use.');
+                return;
+              }
+              var title = spec.title || Recipes.defaultTitle(spec, parsed.path);
+              var result = ChartView.render(body, Recipes.shape(spec, loaded.table), { height: 240, title: title });
+              if (!result.svg) return;
+              var bar = domConstruct.create('div', { 'class': 'copilot-chart-bar' }, holder);
+              var note = domConstruct.create('span', { 'class': 'viz-saved-note' }, bar);
+              domConstruct.create('span', { 'class': 'copilot-chart-spacer' }, bar);
+              var edit = domConstruct.create('a', {
+                href: Recipes.buildLink(parsed.path, spec), target: '_blank', rel: 'noopener noreferrer', 'class': 'viz-button'
+              }, bar);
+              edit.textContent = 'Edit chart';
+              var save = domConstruct.create('button', { type: 'button', 'class': 'viz-button' }, bar);
+              save.textContent = 'Save to workspace';
+              save.onclick = function () {
+                ChartView.openSaveDialog({
+                  spec: spec,
+                  sourcePath: parsed.path,
+                  svg: result.svg,
+                  title: title,
+                  onSaved: function (saved) {
+                    note.textContent = 'Saved to ' + saved.chartPath.split('/').slice(0, -1).join('/');
+                  }
+                });
+              };
+            }, function (err) {
+              fail((err && err.message) || 'The file could not be read.');
+            });
+          });
+        }, 700);
+      };
+      if (typeof window.IntersectionObserver !== 'function') {
+        start();
+        return;
+      }
+      var observer = new window.IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting) {
+            observer.disconnect();
+            start();
+            return;
+          }
+        }
+      }, { rootMargin: '200px' });
+      observer.observe(holder);
+    },
+
     _decorateWorkspacePaths: function(contentNode) {
       if (!contentNode || typeof contentNode.querySelectorAll !== 'function') {
         return;
@@ -613,6 +728,7 @@ define([
           // Process code blocks to make large ones collapsible
           this.makeLargeCodeBlocksCollapsible(contentContainer);
           this._wireCursorDownloads(contentContainer);
+          this._decorateChartLinks(contentContainer);
         }
         this._decorateWorkspacePaths(contentContainer);
       }
