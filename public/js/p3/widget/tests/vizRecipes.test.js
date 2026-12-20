@@ -199,6 +199,42 @@ describe('shape', () => {
     expect(Math.max.apply(null, m.series[0].points.map((p) => p[1]))).toBe(999);
   });
 
+  test('heatmap from a wide table: all numeric columns when none are named', () => {
+    const t = R.parseTable('gene\ts1\ts2\ts3\tnote\ng1\t1\t2\t3\tx\ng2\t5\t5\t5\ty\ng3\t0\tNA\t9\tz\n', 'x.tsv');
+    const m = R.shape({ recipe: 'heatmap', cols: { label: 'gene' } }, t);
+    expect(m.cols).toEqual(['s1', 's2', 's3']);
+    expect(m.rows).toEqual(['g1', 'g2', 'g3']);
+    expect(m.cells).toEqual([[1, 2, 3], [5, 5, 5], [0, null, 9]]);
+    expect([m.min, m.max, m.diverging]).toEqual([0, 9, false]);
+  });
+
+  test('heatmap colored within each row, and the most varying rows kept in file order', () => {
+    const t = R.parseTable('gene\ts1\ts2\ng1\t1\t3\ng2\t5\t5\ng3\t0\t100\ng4\t7\t8\n', 'x.tsv');
+    const m = R.shape({ recipe: 'heatmap', cols: { label: 'gene', values: ['s1', 's2'] }, opts: { scale: 'row', top: 2 } }, t);
+    expect(m.rows).toEqual(['g1', 'g3']);
+    expect(m.diverging).toBe(true);
+    expect(m.cells[0][0]).toBeCloseTo(-0.7071, 3);
+    expect(m.raw[1]).toEqual([0, 100]);
+    expect(m.notes.join(' ')).toMatch(/2 rows that vary most, of 4/);
+  });
+
+  test('heatmap from a long table: columns from a group column, repeats added up', () => {
+    const t = R.parseTable('sample\ttaxon\treads\nS1\tE\t5\nS1\tK\t1\nS2\tE\t2\nS1\tE\t1\n', 'x.tsv');
+    const m = R.shape({ recipe: 'heatmap', cols: { label: 'taxon', group: 'sample' } }, t);
+    expect(m.rows).toEqual(['E', 'K']);
+    expect(m.cols).toEqual(['S1', 'S2']);
+    expect(m.cells).toEqual([[6, 2], [1, null]]);
+  });
+
+  test('heatmap takes up to 40 value columns, other charts 8', () => {
+    const names = [];
+    for (let i = 0; i < 45; i++) names.push('c' + i);
+    const t = R.parseTable('id\t' + names.join('\t') + '\na\t' + names.map((n, i) => i).join('\t') + '\nb\t' + names.map((n, i) => i * 2).join('\t') + '\n', 'x.tsv');
+    expect(R.validateSpec({ recipe: 'heatmap', cols: { label: 'id', values: names } }, t).spec.cols.values.length).toBe(40);
+    expect(R.validateSpec({ recipe: 'line', cols: { y: names } }, t).spec.cols.y.length).toBe(8);
+    expect(R.shape({ recipe: 'heatmap', cols: { label: 'id' } }, t).cols.length).toBe(40);
+  });
+
   test('an invalid spec gives errors, not a chart', () => {
     expect(R.shape({ recipe: 'scatter', cols: { x: 'gene', y: 'padj' } }, R.parseTable(DE, 'x.tsv')).error).toBeTruthy();
   });

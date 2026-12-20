@@ -257,7 +257,7 @@ define([
             input.onchange = function () {
               var now = (self.spec.cols[f.key] || []).filter(function (n) { return n !== c.name; });
               if (input.checked) {
-                if (now.length >= 8) { input.checked = false; return; }
+                if (now.length >= (f.max || 8)) { input.checked = false; return; }
                 // keep the file's column order
                 now.push(c.name);
                 now = fits.map(function (x) { return x.name; }).filter(function (n) { return now.indexOf(n) >= 0; });

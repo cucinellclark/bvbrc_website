@@ -187,8 +187,30 @@
           key: 'logY', label: 'Log Y', type: 'boolean', 'default': false
         }
       ]
+    },
+    {
+      id: 'heatmap',
+      label: 'Heatmap',
+      description: 'A grid of colored cells: one row per name, one column per value column (or per value of a group column).',
+      fields: [
+        { key: 'label', label: 'Row names', kind: 'any', required: true },
+        {
+          key: 'values', label: 'Value columns (none ticked: all numeric columns)', kind: 'number', multiple: true, max: 40
+        },
+        { key: 'group', label: 'Columns from (optional)', kind: 'any' }
+      ],
+      options: [
+        {
+          key: 'scale', label: 'Color by', type: 'choice', choices: ['value', 'log', 'row'], 'default': 'value'
+        },
+        {
+          key: 'top', label: 'Most rows shown', type: 'number', min: 2, max: 200, 'default': 50
+        }
+      ]
     }
   ];
+
+  var MAX_HEATMAP_COLUMNS = 40;
 
   var RECIPE_BY_ID = {};
   RECIPES.forEach(function (r) { RECIPE_BY_ID[r.id] = r; });
@@ -435,7 +457,7 @@
       var raw = cols[f.key];
       var list = f.multiple ? (Array.isArray(raw) ? raw : (raw ? [raw] : [])) : (raw ? [raw] : []);
       var found = [];
-      list.slice(0, 8).forEach(function (name) {
+      list.slice(0, f.max || 8).forEach(function (name) {
         var col = findColumn(table, name);
         if (!col) {
           errors.push('The file has no column named "' + String(name).slice(0, 80) + '".');
@@ -928,6 +950,142 @@
     model.yLabel = spec.cols.y.length === 1 ? spec.cols.y[0] : '';
   }
 
+  function variance(values) {
+    var n = 0;
+    var sum = 0;
+    var sq = 0;
+    values.forEach(function (v) {
+      if (v === null) return;
+      n++; sum += v; sq += v * v;
+    });
+    return n > 1 ? (sq - sum * sum / n) / (n - 1) : 0;
+  }
+
+  function shapeHeatmap(spec, table, model) {
+    var li = colIndex(table, spec.cols.label);
+    var gi = spec.cols.group ? colIndex(table, spec.cols.group) : -1;
+    var valueCols = spec.cols.values || [];
+    var rowOrder = [];
+    var rowIndex = {};
+    var colNames = [];
+    var raw = []; // raw[row][col]
+    function rowFor(name) {
+      if (rowIndex[name] === undefined) { rowIndex[name] = rowOrder.length; rowOrder.push(name); raw.push([]); }
+      return rowIndex[name];
+    }
+    if (gi >= 0) {
+      // long table: one line per (row name, column name, value); repeats are added up
+      var numericCols = table.columns.filter(function (c) { return c.type === 'number' && c.index !== li && c.index !== gi; });
+      var vName = valueCols.length ? valueCols[0] : (numericCols.length ? numericCols[0].name : null);
+      if (!vName) { model.kind = 'heat'; model.rows = []; model.cols = []; model.cells = []; return; }
+      if (valueCols.length > 1) model.notes.push('With "Columns from" set, only the first value column (' + vName + ') is used.');
+      var vi = colIndex(table, vName);
+      var colIndexOf = {};
+      var colTotals = [];
+      table.rows.forEach(function (r) {
+        var x = num(r[vi]);
+        if (x === null || !isFinite(x)) return;
+        var cname = isNull(r[gi]) ? '(empty)' : r[gi];
+        if (colIndexOf[cname] === undefined) { colIndexOf[cname] = colNames.length; colNames.push(cname); colTotals.push(0); }
+        var ri = rowFor(isNull(r[li]) ? '(empty)' : r[li]);
+        var ci = colIndexOf[cname];
+        raw[ri][ci] = (raw[ri][ci] || 0) + x;
+        colTotals[ci] += Math.abs(x);
+      });
+      if (colNames.length > MAX_HEATMAP_COLUMNS) {
+        var keepCols = rankDescending(colTotals).slice(0, MAX_HEATMAP_COLUMNS).sort(function (a, b) { return a - b; });
+        model.notes.push('Showing the ' + MAX_HEATMAP_COLUMNS + ' largest of ' + count(colNames.length) + ' columns.');
+        raw = raw.map(function (r) { return keepCols.map(function (k) { return r[k]; }); });
+        colNames = keepCols.map(function (k) { return colNames[k]; });
+      }
+      model.valueLabel = vName;
+    } else {
+      if (!valueCols.length) {
+        valueCols = table.columns.filter(function (c) { return c.type === 'number' && c.filled && c.index !== li; })
+          .map(function (c) { return c.name; });
+        if (valueCols.length > MAX_HEATMAP_COLUMNS) {
+          model.notes.push('Showing the first ' + MAX_HEATMAP_COLUMNS + ' of ' + count(valueCols.length) + ' numeric columns.');
+          valueCols = valueCols.slice(0, MAX_HEATMAP_COLUMNS);
+        }
+      }
+      var idx = valueCols.map(function (c) { return colIndex(table, c); });
+      colNames = valueCols.slice();
+      var repeats = 0;
+      table.rows.forEach(function (r) {
+        var name = isNull(r[li]) ? '(empty)' : r[li];
+        if (rowIndex[name] !== undefined) { repeats++; return; }
+        var ri = rowFor(name);
+        idx.forEach(function (k, ci) {
+          var x = num(r[k]);
+          if (x !== null && isFinite(x)) raw[ri][ci] = x;
+        });
+      });
+      if (repeats) model.notes.push(count(repeats) + ' rows repeat an earlier name; the first row of each name is shown.');
+      model.valueLabel = '';
+    }
+    raw = raw.map(function (r) {
+      var out = [];
+      for (var c = 0; c < colNames.length; c++) out.push(r[c] === undefined ? null : r[c]);
+      return out;
+    });
+
+    var scale = spec.opts.scale;
+    var negatives = raw.some(function (r) { return r.some(function (v) { return v !== null && v < 0; }); });
+    if (scale === 'log' && negatives) {
+      model.notes.push('Log colors need values of zero or more; plain values are used instead.');
+      scale = 'value';
+    }
+    var shown = raw.map(function (r) {
+      if (scale === 'log') return r.map(function (v) { return v === null ? null : Math.log(v + 1) / Math.LN10; });
+      if (scale === 'row') {
+        var n = 0;
+        var sum = 0;
+        r.forEach(function (v) { if (v !== null) { n++; sum += v; } });
+        var mean = n ? sum / n : 0;
+        var sd = Math.sqrt(variance(r));
+        return r.map(function (v) { return v === null ? null : (sd ? (v - mean) / sd : 0); });
+      }
+      return r.slice();
+    });
+
+    var keep = indexRange(rowOrder.length);
+    if (rowOrder.length > spec.opts.top) {
+      // the rows that differ most across columns say the most; file order is kept among them
+      var spread = shown.map(function (r, i) { return variance(scale === 'row' ? raw[i] : r); });
+      keep = rankDescending(spread).slice(0, spec.opts.top).sort(function (a, b) { return a - b; });
+      model.notes.push('Showing the ' + spec.opts.top + ' rows that vary most, of ' + count(rowOrder.length) + '.');
+    }
+    var lo = Infinity;
+    var hi = -Infinity;
+    keep.forEach(function (i) {
+      shown[i].forEach(function (v) { if (v !== null) { if (v < lo) lo = v; if (v > hi) hi = v; } });
+    });
+    model.kind = 'heat';
+    model.rows = keep.map(function (i) { return rowOrder[i]; });
+    model.cols = colNames;
+    model.cells = keep.map(function (i) { return shown[i]; });
+    model.raw = keep.map(function (i) { return raw[i]; });
+    model.diverging = scale === 'row' || negatives;
+    model.min = isFinite(lo) ? lo : 0;
+    model.max = isFinite(hi) ? hi : 0;
+    model.scale = scale;
+    model.legendLabel = scale === 'row' ? 'Compared with the row average (standard deviations)'
+      : scale === 'log' ? 'log10(value + 1)' : (model.valueLabel || 'Value');
+    model.yLabel = spec.cols.label;
+    model.xLabel = gi >= 0 ? spec.cols.group : '';
+  }
+
+  function indexRange(n) {
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(i);
+    return out;
+  }
+
+  /** Indexes ordered by value, largest first. */
+  function rankDescending(values) {
+    return indexRange(values.length).sort(function (a, b) { return values[b] - values[a]; });
+  }
+
   var SHAPERS = {
     bar: shapeBar,
     stacked_bar: shapeStacked,
@@ -935,7 +1093,8 @@
     box: shapeBox,
     scatter: shapeScatter,
     volcano: shapeVolcano,
-    line: shapeLine
+    line: shapeLine,
+    heatmap: shapeHeatmap
   };
 
   /**
@@ -953,7 +1112,8 @@
       || (model.kind === 'hist' && !model.bins.length)
       || (model.kind === 'box' && !model.groups.length)
       || (model.kind === 'points' && !model.points.length)
-      || (model.kind === 'lines' && !model.series.some(function (s) { return s.points.length; }));
+      || (model.kind === 'lines' && !model.series.some(function (s) { return s.points.length; }))
+      || (model.kind === 'heat' && (!model.rows.length || !model.cols.length));
     return model;
   }
 

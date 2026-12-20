@@ -669,8 +669,105 @@ define([
     return top + plotH + 48;
   }
 
+  // blue - gray - red: two hues with a neutral middle, for values around zero
+  var DIVERGING = ['#1b64be', '#84b9f3', '#efefef', '#f2a3a3', '#c9302f'];
+  var MISSING = '#fafafa';
+
+  function drawHeat(ctx) {
+    var m = ctx.model;
+    var svg = ctx.svg;
+    var rows = m.rows;
+    var cols = m.cols;
+    var longestRow = d3.max(rows, function (r) { return Math.min(34, String(r).length); }) || 4;
+    var longestCol = d3.max(cols, function (c) { return Math.min(22, String(c).length); }) || 1;
+    var left = Math.min(Math.max(60, longestRow * CHAR_W + 16), ctx.width * 0.4);
+    var right = 20;
+    var plotW = Math.max(60, ctx.width - left - right);
+    var cw = Math.min(46, plotW / cols.length);
+    plotW = cw * cols.length;
+    var ch = rows.length > 100 ? 5 : rows.length > 60 ? 8 : rows.length > 30 ? 12 : 18;
+    var plotH = ch * rows.length;
+    var slanted = longestCol * CHAR_W > cw - 4;
+    var colSpace = slanted ? Math.min(130, longestCol * CHAR_W * 0.75 + 14) : 20;
+    var top = ctx.top;
+
+    // color scale and its legend
+    var color;
+    var lo = m.min;
+    var hi = m.max;
+    if (m.diverging) {
+      var reach = Math.max(Math.abs(lo), Math.abs(hi)) || 1;
+      lo = -reach;
+      hi = reach;
+      color = d3.scaleLinear().domain([-reach, -reach / 2, 0, reach / 2, reach]).range(DIVERGING).clamp(true);
+    } else {
+      if (lo === hi) hi = lo + 1;
+      color = d3.scaleLinear().domain(d3.range(SEQUENTIAL.length).map(function (i) {
+        return lo + (hi - lo) * i / (SEQUENTIAL.length - 1);
+      })).range(SEQUENTIAL).clamp(true);
+    }
+    var lg = svg.append('g').attr('transform', 'translate(' + left + ',' + top + ')');
+    var steps = 40;
+    var barW = 160;
+    var loText = fmt(lo);
+    lg.append('text').text(loText).attr('x', 0).attr('y', 10)
+      .attr('fill', INK_2).attr('font-size', 11).attr('font-family', FONT);
+    var bx = loText.length * CHAR_W + 6;
+    for (var k = 0; k < steps; k++) {
+      lg.append('rect').attr('x', bx + k * barW / steps).attr('y', 1).attr('width', barW / steps + 0.5).attr('height', 10)
+        .attr('fill', color(lo + (hi - lo) * k / (steps - 1)));
+    }
+    lg.append('text').text(fmt(hi) + '   ' + clip(m.legendLabel, 60)).attr('x', bx + barW + 6).attr('y', 10)
+      .attr('fill', INK_2).attr('font-size', 11).attr('font-family', FONT);
+    top += 24 + colSpace;
+
+    // column names above the grid
+    cols.forEach(function (c, ci) {
+      var t = svg.append('text').text(clip(c, 22))
+        .attr('fill', INK).attr('font-size', 11).attr('font-family', FONT);
+      var cx = left + ci * cw + cw / 2;
+      if (slanted) t.attr('text-anchor', 'start').attr('transform', 'translate(' + (cx - 2) + ',' + (top - 6) + ') rotate(-45)');
+      else t.attr('text-anchor', 'middle').attr('x', cx).attr('y', top - 6);
+      t.append('title').text(String(c));
+    });
+
+    var g = svg.append('g').attr('transform', 'translate(' + left + ',' + top + ')');
+    var gap = (cw >= 8 && ch >= 8) ? 1 : 0; // surface gap between cells when they are large enough to spare it
+    rows.forEach(function (r, ri) {
+      if (ch >= 11) {
+        svg.append('text').text(clipMiddle(r, 34))
+          .attr('x', left - 8).attr('y', top + ri * ch + ch / 2 + 4).attr('text-anchor', 'end')
+          .attr('fill', INK).attr('font-size', 11).attr('font-family', FONT)
+          .append('title').text(String(r));
+      }
+      m.cells[ri].forEach(function (v, ci) {
+        g.append('rect').attr('x', ci * cw).attr('y', ri * ch)
+          .attr('width', Math.max(0.5, cw - gap)).attr('height', Math.max(0.5, ch - gap))
+          .attr('fill', v === null ? MISSING : color(v));
+      });
+    });
+    if (ch < 11) {
+      axisTitle(svg, rows.length.toLocaleString() + ' rows (hover for names)', 14, top + plotH / 2, true);
+    }
+    var mark = g.append('rect').attr('fill', 'none').attr('stroke', INK).attr('stroke-width', 1.5).style('display', 'none');
+    g.append('rect').attr('width', plotW).attr('height', plotH).attr('fill', 'transparent')
+      .on('mousemove', function () {
+        var pos = d3.mouse(this);
+        var ci = Math.min(cols.length - 1, Math.max(0, Math.floor(pos[0] / cw)));
+        var ri = Math.min(rows.length - 1, Math.max(0, Math.floor(pos[1] / ch)));
+        mark.style('display', null).attr('x', ci * cw).attr('y', ri * ch).attr('width', cw - gap).attr('height', ch - gap);
+        var raw = m.raw[ri][ci];
+        var lines = [[m.xLabel || 'Column', cols[ci]], [m.valueLabel || 'Value', raw === null ? 'no value' : fmt(raw)]];
+        if (m.scale !== 'value' && raw !== null) lines.push([m.scale === 'log' ? 'log10(value + 1)' : 'vs row average', fmt(m.cells[ri][ci])]);
+        ctx.tip.show(d3.event, rows[ri], lines);
+      })
+      .on('mouseleave', function () { mark.style('display', 'none'); ctx.tip.hide(); });
+    axisTitle(svg, m.xLabel, left + plotW / 2, top + plotH + 18);
+    return top + plotH + (m.xLabel ? 28 : 10);
+  }
+
   var DRAW = {
-    bars: drawBars, hist: drawHist, box: drawBox, points: drawPoints, lines: drawLines
+    bars: drawBars, hist: drawHist, box: drawBox, points: drawPoints, lines: drawLines, heat: drawHeat
   };
 
   /**
