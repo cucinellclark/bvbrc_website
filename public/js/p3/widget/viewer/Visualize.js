@@ -279,11 +279,20 @@ define([
             boxes.forEach(function (bx) { bx.input.checked = now.indexOf(bx.name) >= 0; });
             if (tally) tally.textContent = now.length + ' ticked (up to ' + (one() ? 1 : max) + ')';
           };
-          if (optional) refreshTicks.push(showTicks);
+          // a column ticked while "Columns from" allowed only one is not kept as the
+          // whole choice once "Columns from" is cleared: the list goes back to all
+          var pickedAsOne = false;
+          if (optional) {
+            refreshTicks.push(function () {
+              if (pickedAsOne && !one()) { delete self.spec.cols[f.key]; pickedAsOne = false; }
+              showTicks();
+            });
+          }
           // the ticked columns are kept in the file's column order
           var setTicked = function (wanted) {
             var now = names.filter(function (n) { return wanted.indexOf(n) >= 0; });
             if (now.length) self.spec.cols[f.key] = now; else delete self.spec.cols[f.key];
+            pickedAsOne = one() && now.length > 0;
             showTicks();
             changed();
           };

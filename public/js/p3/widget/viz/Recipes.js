@@ -1150,7 +1150,15 @@
       });
     }
     var values = order.map(function (key) { return { value: key.slice(1), count: counts[key] }; });
-    values.sort(function (a, b) { return b.count - a.count || (a.value < b.value ? -1 : 1); });
+    // ties go by name, with numbers in number order (2 before 10)
+    var asNumber = function (text) { return text !== '' && isFinite(text) ? Number(text) : null; };
+    values.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count;
+      var x = asNumber(a.value);
+      var y = asNumber(b.value);
+      if (x !== null && y !== null && x !== y) return x - y;
+      return byName(a.value, b.value) || (a.value < b.value ? -1 : 1);
+    });
     return { values: values };
   }
 

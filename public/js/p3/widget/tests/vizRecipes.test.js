@@ -401,6 +401,13 @@ describe('row filters', () => {
     expect(found).toEqual(['__ambiguous', '__no_feature']);
   });
 
+  test('values that are equally common are listed in number order, not text order', () => {
+    const t = R.parseTable('pos\tn\n100\t1\n9\t1\n10\t1\n1000\t1\n2\t1\n2\t1\n', 't.tsv');
+    expect(R.columnValues(t, 'pos').values.map((d) => d.value)).toEqual(['2', '9', '10', '100', '1000']);
+    const d = R.parseTable('x\tn\n0.2\t1\n-0.273\t1\n0.057\t1\n-0.472\t1\n1e3\t1\n', 't.tsv');
+    expect(R.columnValues(d, 'x').values.map((v) => Number(v.value))).toEqual([-0.472, -0.273, 0.057, 0.2, 1000]);
+  });
+
   test('leaving a value out by clicking its bar: one "is not one of" filter per column, no repeats', () => {
     const t = R.parseTable('id\tgroup\tn\na\tx\t1\nb\t\t2\nc\tNA\t3\nd\ty\t4\ne\tx\t5\nf\t-\t6\n', 't.tsv');
     const spec = { recipe: 'bar', cols: { label: 'group' } };
