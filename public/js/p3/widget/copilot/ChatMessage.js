@@ -393,7 +393,7 @@ define([
                 });
               };
             }, function (err) {
-              fail((err && err.message) || 'The file could not be read.');
+              fail(Recipes.errorText(err, 'The file could not be read.'));
             });
           });
         }, 700);

@@ -62,13 +62,7 @@ define([
       if (!state || !this._started) {
         return;
       }
-      var parts = (state.pathname || '').split('/');
-      var path;
-      try {
-        path = '/' + parts.slice(3).map(decodeURIComponent).join('/');
-      } catch (e) {
-        path = '';
-      }
+      var path = Recipes.pathFromPathname(state.pathname);
       var specValue = (state.hashParams && state.hashParams.spec) || '';
       if (path === this._statePath && specValue === this._stateSpec) {
         return;
@@ -100,7 +94,7 @@ define([
     openChartFile: function (path) {
       var self = this;
       this.showMessage('Opening the saved chart…');
-      WS.getObject(path).then(function (res) {
+      WS.getObject(Recipes.servicePath(path)).then(function (res) {
         var saved = Recipes.fromChartFile(res && res.data);
         if (!saved) {
           self.showMessage('This file is not a saved chart.', true);
@@ -108,8 +102,8 @@ define([
         }
         self.chartFile = path;
         self.openTable(saved.source, saved.spec);
-      }, function () {
-        self.showMessage('The saved chart could not be opened.', true);
+      }, function (err) {
+        self.showMessage('The saved chart could not be opened: ' + Recipes.errorText(err, 'unknown error'), true);
       });
     },
 
@@ -141,7 +135,7 @@ define([
       }, function (err) {
         if (self._request !== request) return;
         var source = self.chartFile ? ' The chart was saved from ' + path + '.' : '';
-        self.showMessage(((err && err.message) || 'The file could not be read.') + source, true);
+        self.showMessage(Recipes.errorText(err, 'The file could not be read.') + source, true);
       });
     },
 

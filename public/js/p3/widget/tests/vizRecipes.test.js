@@ -266,6 +266,28 @@ describe('links and saved charts', () => {
     expect(R.decodeSpec(R.encodeSpec([1, 2]))).toBe(null);
   });
 
+  test('the file path from the page address keeps the account name', () => {
+    // what the router really hands a viewer: "/view" is already gone
+    const path = '/user@patricbrc.org/home/My Jobs/.run #2/out.tsv';
+    const encoded = R.encodePath(path);
+    expect(R.pathFromPathname('/Visualize' + encoded)).toBe(path);
+    expect(R.pathFromPathname('/view/Visualize' + encoded)).toBe(path);
+    expect(R.pathFromPathname('/Visualize/')).toBe('');
+    expect(R.pathFromPathname('/Visualize/a%')).toBe('');
+  });
+
+  test('the website prefix /public is not part of the service path', () => {
+    expect(R.servicePath('/public/u@x.org/ws/f.tsv')).toBe('/u@x.org/ws/f.tsv');
+    expect(R.servicePath('/publicity@x.org/ws/f.tsv')).toBe('/publicity@x.org/ws/f.tsv');
+  });
+
+  test('error text: Error, plain string, workspace wrapper, nothing', () => {
+    expect(R.errorText(new Error('too large'), 'x')).toBe('too large');
+    expect(R.errorText('_ERROR_User lacks permission to /a!_ERROR_', 'x')).toBe('User lacks permission to /a');
+    expect(R.errorText('no such file', 'x')).toBe('no such file');
+    expect(R.errorText(undefined, 'x')).toBe('x');
+  });
+
   test('chart file round trip, and other json is not a chart', () => {
     const file = JSON.stringify(R.toChartFile(spec, '/u@x/home/f.tsv'));
     expect(R.fromChartFile(file)).toEqual({ source: '/u@x/home/f.tsv', spec: spec });

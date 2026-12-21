@@ -1183,6 +1183,39 @@
     return { path: path, spec: spec };
   }
 
+  /**
+   * The workspace path from the page's state.pathname.  The site's router
+   * takes "/view" off before a viewer sees it ("/Visualize/<account>/..."),
+   * so both forms are accepted.
+   * @returns {string} '' when there is no file in it
+   */
+  function pathFromPathname(pathname) {
+    var m = /^(?:\/view)?\/Visualize(\/.+)$/.exec(String(pathname || ''));
+    if (!m) return '';
+    try {
+      return m[1].split('/').map(decodeURIComponent).join('/');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /**
+   * The path the Workspace service knows: "/public" in front of an account is
+   * only a prefix the website uses.
+   */
+  function servicePath(path) {
+    return String(path || '').replace(/^\/public(?=\/)/, '');
+  }
+
+  /** The reason in an error, which may be an Error, a plain string or empty. */
+  function errorText(err, fallback) {
+    var text = typeof err === 'string' ? err : (err && err.message);
+    // the Workspace service wraps its reason: _ERROR_<reason>!_ERROR_
+    var m = /_ERROR_([\s\S]*?)!?_ERROR_/.exec(text || '');
+    text = (m ? m[1] : (text || '')).trim();
+    return text ? text.slice(0, 300) : fallback;
+  }
+
   // ------------------------------------------------------------ saved charts
 
   function isChartFile(name) {
@@ -1242,6 +1275,9 @@
     encodePath: encodePath,
     buildLink: buildLink,
     parseLink: parseLink,
+    pathFromPathname: pathFromPathname,
+    servicePath: servicePath,
+    errorText: errorText,
     isChartFile: isChartFile,
     toChartFile: toChartFile,
     fromChartFile: fromChartFile,

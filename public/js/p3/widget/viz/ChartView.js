@@ -81,7 +81,8 @@ define([
     return promise;
   }
 
-  function fetchTable(path) {
+  function fetchTable(shownPath) {
+    var path = Recipes.servicePath(shownPath);
     return Deferred.when(WS.getObject(path, true), function (meta) {
       if (!meta || meta.type === 'folder' || meta.type === 'job_result') {
         throw new Error('This is not a file.');
@@ -960,7 +961,7 @@ define([
       }).then(null, function (err) {
         save.disabled = false;
         status.className = 'viz-save-status viz-error';
-        status.textContent = 'Could not save: ' + ((err && err.message) || err || 'unknown error');
+        status.textContent = 'Could not save: ' + Recipes.errorText(err, 'unknown error');
       });
     };
     nameInput.oninput = folderInput.oninput = function () {
