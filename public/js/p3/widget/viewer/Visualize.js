@@ -256,6 +256,7 @@ define([
       el('div', { 'class': 'viz-hint' }, root, recipe.description);
 
       section('columns', 'Columns');
+      var refreshTicks = []; // tick lists whose ticks depend on the other columns chosen
       recipe.fields.forEach(function (f) {
         var fits = table.columns.filter(function (c) { return f.kind !== 'number' || c.type === 'number'; });
         if (f.multiple) {
@@ -267,29 +268,40 @@ define([
           var tools = fits.length > 10 ? el('div', { 'class': 'viz-check-tools' }, box) : null;
           var list = el('div', { 'class': 'viz-checks' }, box);
           var tally = tools ? el('div', { 'class': 'viz-hint' }, box) : null;
-          var showTally = function () {
-            if (tally) tally.textContent = (self.spec.cols[f.key] || []).length + ' ticked (up to ' + max + ')';
+          // an optional list (the heatmap's) with nothing chosen draws every column, so those are shown ticked
+          var optional = !f.required;
+          var ticked = function () {
+            return optional ? Recipes.heatmapColumns(self.spec, table) : (self.spec.cols[f.key] || []);
           };
+          var one = function () { return optional && !!self.spec.cols.group; }; // "Columns from" uses one value column
+          var showTicks = function () {
+            var now = ticked();
+            boxes.forEach(function (bx) { bx.input.checked = now.indexOf(bx.name) >= 0; });
+            if (tally) tally.textContent = now.length + ' ticked (up to ' + (one() ? 1 : max) + ')';
+          };
+          if (optional) refreshTicks.push(showTicks);
           // the ticked columns are kept in the file's column order
           var setTicked = function (wanted) {
             var now = names.filter(function (n) { return wanted.indexOf(n) >= 0; });
             if (now.length) self.spec.cols[f.key] = now; else delete self.spec.cols[f.key];
-            boxes.forEach(function (bx) { bx.input.checked = now.indexOf(bx.name) >= 0; });
-            showTally();
+            showTicks();
             changed();
           };
           if (!fits.length) el('div', { 'class': 'viz-hint' }, list, 'No numeric columns in this file.');
           fits.forEach(function (c) {
             var line = el('label', { 'class': 'viz-check' }, list);
             var input = el('input', { type: 'checkbox' }, line);
-            input.checked = (spec.cols[f.key] || []).indexOf(c.name) >= 0;
             el('span', {}, line, ' ' + c.name);
             boxes.push({ name: c.name, line: line, input: input });
             input.onchange = function () {
-              var now = (self.spec.cols[f.key] || []).filter(function (n) { return n !== c.name; });
+              var now = ticked().filter(function (n) { return n !== c.name; });
               if (input.checked) {
+                if (one()) now = [];
                 if (now.length >= max) { input.checked = false; return; }
                 now.push(c.name);
+              } else if (optional && !now.length) {
+                input.checked = true; // the last one stays: an empty list would mean all of them
+                return;
               }
               setTicked(now);
             };
@@ -307,16 +319,20 @@ define([
               boxes.forEach(function (bx) { bx.line.style.display = shown.indexOf(bx) >= 0 ? '' : 'none'; });
             };
             var links = el('div', { 'class': 'viz-check-links' }, tools);
-            el('button', { type: 'button', 'class': 'viz-link', title: 'Tick the columns the search shows, up to ' + max }, links, 'Tick matching').onclick = function () {
+            el('button', { type: 'button', 'class': 'viz-link', title: 'Tick the columns the search shows, up to ' + max + (optional ? '. While all are in use, only those stay ticked.' : '') }, links, 'Tick matching').onclick = function () {
+              if (!matching().length) return;
+              if (one()) { setTicked([matching()[0].name]); return; }
+              // the columns chosen so far; none are while an optional list is still on "all"
               var now = (self.spec.cols[f.key] || []).slice();
               matching().forEach(function (bx) {
                 if (now.length < max && now.indexOf(bx.name) < 0) now.push(bx.name);
               });
               setTicked(now);
             };
-            el('button', { type: 'button', 'class': 'viz-link' }, links, 'Clear').onclick = function () { setTicked([]); };
-            showTally();
+            el('button', { type: 'button', 'class': 'viz-link' }, links, optional ? 'Reset to all' : 'Clear').onclick = function () { setTicked([]); };
           }
+          if (optional) el('div', { 'class': 'viz-hint' }, box, 'Untick a column to leave it out.');
+          showTicks();
           return;
         }
         var select = el('select', {}, row(f.label));
@@ -328,6 +344,7 @@ define([
         });
         select.onchange = function () {
           if (select.value) self.spec.cols[f.key] = select.value; else delete self.spec.cols[f.key];
+          refreshTicks.forEach(function (show) { show(); });
           changed();
         };
       });

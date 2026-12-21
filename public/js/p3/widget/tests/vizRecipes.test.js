@@ -373,7 +373,7 @@ describe('row filters', () => {
   });
 
   test('editor helpers: conditions by column type, values by how common, numeric range', () => {
-    expect(R.filterOps(R.findColumn(T, 'score')).map((o) => o.id)).toEqual(['gt', 'ge', 'lt', 'le', 'between', 'eq', 'ne', 'filled', 'empty']);
+    expect(R.filterOps(R.findColumn(T, 'score')).map((o) => o.id)).toEqual(['gt', 'ge', 'lt', 'le', 'between', 'eq', 'ne', 'in', 'not_in', 'filled', 'empty']);
     expect(R.filterOps(R.findColumn(T, 'type')).map((o) => o.id)).toEqual(['in', 'not_in', 'contains', 'not_contains', 'filled', 'empty']);
     expect(R.columnValues(T, 'type')).toEqual({
       values: [{ value: 'snp', count: 6 }, { value: 'indel', count: 2 }, { value: 'other', count: 2 }]
@@ -772,5 +772,27 @@ describe('links and saved charts', () => {
   test('file names from titles', () => {
     expect(R.safeName('reads / sample: "A"')).toBe('reads sample A');
     expect(R.safeName('')).toBe('chart');
+  });
+});
+
+describe('leaving out names that are numbers, and heatmap columns', () => {
+  test('a clicked bar with a number for a name stays left out, by a condition the form offers', () => {
+    const t = R.parseTable('taxid\tname\treads\n562\ta\t5\n570\tb\t9\n287\tc\t3\n', 'x.tsv');
+    const spec = { v: 1, recipe: 'bar', cols: { label: 'taxid', value: 'reads' }, opts: {} };
+    expect(R.leaveOut(spec, R.shape(spec, t).pickColumn, '562')).toBe(true);
+    // the form replaces a condition it does not offer for the column
+    expect(R.filterOps(R.findColumn(t, 'taxid')).map((o) => o.id)).toContain(spec.filters[0].op);
+    expect(R.shape(spec, t).categories).toEqual(['570', '287']);
+  });
+
+  test('heatmapColumns names what is drawn: never the row names, one with "Columns from"', () => {
+    const t = R.parseTable('id\tsite\ts1\ts2\n1\ta\t5\t6\n2\tb\t9\t1\n3\ta\t3\t2\n', 'x.tsv');
+    const spec = (cols) => ({ v: 1, recipe: 'heatmap', cols, opts: {} });
+    [{ label: 'id' }, { label: 'site' }, { label: 'id', values: ['s2'] }].forEach((cols) => {
+      expect(R.heatmapColumns(spec(cols), t)).toEqual(R.shape(spec(cols), t).cols);
+    });
+    expect(R.heatmapColumns(spec({ label: 'id' }), t)).toEqual(['s1', 's2']);
+    expect(R.heatmapColumns(spec({ label: 'id', group: 'site' }), t)).toEqual(['s1']);
+    expect(R.heatmapColumns(spec({ label: 'id', group: 'site', values: ['s2', 's1'] }), t)).toEqual(['s2']);
   });
 });

@@ -205,7 +205,7 @@
       fields: [
         { key: 'label', label: 'Row names', kind: 'any', required: true },
         {
-          key: 'values', label: 'Value columns (none ticked: all numeric columns)', kind: 'number', multiple: true, max: 40
+          key: 'values', label: 'Value columns', kind: 'number', multiple: true, max: 40
         },
         { key: 'group', label: 'Columns from (optional)', kind: 'any' }
       ],
@@ -271,8 +271,8 @@
     ['between', 'is between', 'number', 'range'],
     ['eq', 'equals', 'number', 'number'],
     ['ne', 'does not equal', 'number', 'number'],
-    ['in', 'is one of', 'text', 'list'],
-    ['not_in', 'is not one of', 'text', 'list'],
+    ['in', 'is one of', 'any', 'list'],
+    ['not_in', 'is not one of', 'any', 'list'],
     ['contains', 'contains', 'text', 'text'],
     ['not_contains', 'does not contain', 'text', 'text'],
     ['filled', 'has a value', 'any', 'none'],
@@ -1702,6 +1702,26 @@
     return n > 1 ? (sq - sum * sum / n) / (n - 1) : 0;
   }
 
+  /**
+   * The value columns a heatmap uses when its settings name none: every
+   * numeric column but the row names, or the first one when "Columns from" is
+   * set. Not limited to MAX_HEATMAP_COLUMNS.
+   */
+  function defaultHeatmapColumns(cols, table) {
+    var li = colIndex(table, cols.label);
+    var gi = cols.group ? colIndex(table, cols.group) : -1;
+    var names = table.columns.filter(function (c) { return c.type === 'number' && c.filled && c.index !== li && c.index !== gi; })
+      .map(function (c) { return c.name; });
+    return gi >= 0 ? names.slice(0, 1) : names;
+  }
+
+  /** The value columns a heatmap really draws, for the editor's tick list. */
+  function heatmapColumns(spec, table) {
+    var named = spec.cols.values || [];
+    var used = named.length ? named : defaultHeatmapColumns(spec.cols, table);
+    return used.slice(0, spec.cols.group ? 1 : MAX_HEATMAP_COLUMNS);
+  }
+
   function shapeHeatmap(spec, table, model) {
     var li = colIndex(table, spec.cols.label);
     var gi = spec.cols.group ? colIndex(table, spec.cols.group) : -1;
@@ -1716,8 +1736,7 @@
     }
     if (gi >= 0) {
       // long table: one line per (row name, column name, value); repeats are added up
-      var numericCols = table.columns.filter(function (c) { return c.type === 'number' && c.index !== li && c.index !== gi; });
-      var vName = valueCols.length ? valueCols[0] : (numericCols.length ? numericCols[0].name : null);
+      var vName = valueCols[0] || defaultHeatmapColumns(spec.cols, table)[0];
       if (!vName) { model.kind = 'heat'; model.rows = []; model.cols = []; model.cells = []; return; }
       if (valueCols.length > 1) model.notes.push('With "Columns from" set, only the first value column (' + vName + ') is used.');
       var vi = colIndex(table, vName);
@@ -1742,8 +1761,7 @@
       model.valueLabel = vName;
     } else {
       if (!valueCols.length) {
-        valueCols = table.columns.filter(function (c) { return c.type === 'number' && c.filled && c.index !== li; })
-          .map(function (c) { return c.name; });
+        valueCols = defaultHeatmapColumns(spec.cols, table);
         if (valueCols.length > MAX_HEATMAP_COLUMNS) {
           model.notes.push('Showing the first ' + MAX_HEATMAP_COLUMNS + ' of ' + count(valueCols.length) + ' numeric columns.');
           valueCols = valueCols.slice(0, MAX_HEATMAP_COLUMNS);
@@ -2049,6 +2067,7 @@
     filterOps: filterOps,
     applyFilters: applyFilters,
     leaveOut: leaveOut,
+    heatmapColumns: heatmapColumns,
     COLOR_SCALES: COLOR_SCALES,
     NUMBER_STYLES: NUMBER_STYLES,
     LEGEND_PLACES: LEGEND_PLACES,
