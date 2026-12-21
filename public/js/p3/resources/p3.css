@@ -1667,6 +1667,98 @@ body footer.main-footer ul.left {
 }
 
 
+/* Charts from workspace files (widget/viz, widget/viewer/Visualize) */
+.viz-chart { position: relative; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; }
+.viz-svg { display: block; max-width: 100%; }
+.viz-note { font-size: 12px; color: #666666; margin: 2px 10px; }
+.viz-message { font-size: 13px; color: #191919; padding: 14px 16px; }
+.viz-error { color: #9c2b2b; }
+.viz-tooltip {
+  position: absolute; z-index: 5; pointer-events: none; max-width: 320px;
+  background: #ffffff; border: 1px solid rgba(11, 11, 11, 0.15); border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); padding: 6px 9px; font-size: 12px; line-height: 1.5;
+}
+.viz-tooltip-title { font-weight: 600; overflow-wrap: anywhere; }
+.viz-tooltip-row { display: flex; align-items: baseline; gap: 6px; color: #666666; }
+.viz-tooltip-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+.viz-tooltip-key { flex: 1 1 auto; overflow-wrap: anywhere; }
+.viz-tooltip-value { color: #191919; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.viz-header { padding: 0; border-bottom: 1px solid #e7e7e7; overflow: hidden; }
+.viz-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; }
+.viz-bar-names { flex: 1 1 320px; min-width: 0; font-size: 13px; }
+.viz-bar-file { font-weight: 600; overflow-wrap: anywhere; }
+.viz-bar-meta { color: #666666; margin-left: 12px; font-size: 12px; }
+.viz-bar-buttons { display: flex; align-items: center; gap: 6px; }
+.viz-saved-note { font-size: 12px; color: #006c10; margin-right: 6px; }
+.viz-form { padding: 0; border-right: 1px solid #e7e7e7; background: #f9f9f9; }
+.viz-stage { padding: 12px; background: #ffffff; }
+.viz-form-body { padding: 10px 12px 20px; font-size: 13px; }
+.viz-field { display: block; margin: 8px 0; }
+.viz-field-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
+.viz-field select, .viz-field input[type="text"], .viz-field input[type="number"],
+.viz-save-row input[type="text"] {
+  width: 100%; box-sizing: border-box; padding: 5px 6px; font-size: 13px;
+  border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919;
+}
+.viz-section { margin: 16px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #666666; }
+.viz-hint { font-size: 12px; color: #666666; margin: 4px 0 0; }
+.viz-checks { max-height: 190px; overflow-y: auto; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; padding: 4px 6px; }
+.viz-check { display: block; padding: 2px 0; overflow-wrap: anywhere; }
+.viz-option-check { margin: 8px 0; }
+.viz-check-tools input[type="text"], .viz-filter select, .viz-filter input[type="text"], .viz-filter input[type="number"] { width: 100%; box-sizing: border-box; padding: 5px 6px; font-size: 13px; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919; }
+.viz-check-links { display: flex; gap: 12px; margin: 4px 0; }
+.viz-link { border: 0; background: none; padding: 0; font-size: 12px; color: #1b64be; cursor: pointer; }
+.viz-link:hover { text-decoration: underline; }
+.viz-check-count { float: right; margin-left: 8px; color: #666666; font-variant-numeric: tabular-nums; }
+.viz-filter { border: 1px solid #d9d9d9; border-radius: 6px; background: #ffffff; padding: 6px; margin: 6px 0; }
+.viz-filter-top { display: flex; align-items: center; gap: 6px; }
+.viz-filter-top select { flex: 1 1 auto; min-width: 0; }
+.viz-filter > select, .viz-filter > input, .viz-filter-range, .viz-filter-values { margin-top: 6px; }
+.viz-filter-range { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #666666; }
+.viz-filter-range input { min-width: 0; }
+.viz-filter-values { max-height: 150px; }
+.viz-filter-remove { flex: 0 0 auto; width: 26px; height: 26px; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #666666; font-size: 15px; line-height: 1; cursor: pointer; }
+.viz-filter-remove:hover { background: #f1f1f1; }
+.viz-filter-add { margin-top: 4px; }
+.viz-color-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.viz-color-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viz-swatch { flex: 0 0 auto; width: 22px; height: 22px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 4px; cursor: pointer; }
+.viz-swatch-on { outline: 2px solid #191919; outline-offset: 1px; }
+.viz-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px 30px; }
+.viz-swatches label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: #666666; }
+.viz-swatches input[type="color"] { width: 28px; height: 24px; padding: 0; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; cursor: pointer; }
+.viz-warn { color: #8a5a00; }
+.viz-group > summary { cursor: pointer; }
+.viz-group-body { padding-bottom: 2px; }
+.viz-subsection { margin: 14px 0 2px; font-size: 12px; font-weight: 600; color: #191919; }
+.viz-pair { display: flex; gap: 8px; }
+.viz-pair .viz-field { flex: 1 1 0; min-width: 0; }
+.viz-field textarea { width: 100%; box-sizing: border-box; padding: 5px 6px; font: inherit; font-size: 13px; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919; resize: vertical; }
+.viz-button {
+  font-size: 12px; padding: 5px 10px; border: 1px solid #c2c2c2; border-radius: 4px;
+  background: #ffffff; color: #191919; cursor: pointer;
+}
+.viz-button:hover { background: #f1f1f1; }
+.viz-button:disabled { opacity: 0.6; cursor: default; }
+.viz-button-primary { background: #1b64be; border-color: #1b64be; color: #ffffff; }
+.viz-button-primary:hover { background: #1757ac; }
+.viz-save { width: 420px; max-width: 80vw; font-size: 13px; }
+.viz-save-row { display: block; margin: 8px 0; }
+.viz-save-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
+.viz-save-check { display: block; margin: 10px 0 4px; }
+.viz-save-hint { font-size: 12px; color: #666666; margin: 6px 0; }
+.viz-save-status { font-size: 12px; min-height: 18px; margin: 8px 0; color: #191919; }
+.viz-save-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* A chart drawn under a chart link in a Copilot answer */
+.copilot-chart { margin: 8px 0 12px; border: 1px solid #e7e7e7; border-radius: 8px; background: #ffffff; overflow: hidden; }
+.copilot-chart-body { min-height: 120px; }
+.copilot-chart-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid #e7e7e7; background: #f9f9f9; font-size: 12px; }
+.copilot-chart-bar .viz-saved-note { color: #006c10; }
+.copilot-chart-spacer { flex: 1 1 auto; }
+.copilot-chart-bar a.viz-button { text-decoration: none; }
+
 /* ===== Phones ==============================================================
    iPhone 16: 393x852 portrait, 852x393 landscape. Portrait is narrow;
    landscape is SHORT, and the page chrome (nav, title, a wrapping tab strip,
@@ -1839,66 +1931,3 @@ body footer.main-footer ul.left {
         zoom: .8;
     }
 }
-
-/* Charts from workspace files (widget/viz, widget/viewer/Visualize) */
-.viz-chart { position: relative; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #191919; }
-.viz-svg { display: block; max-width: 100%; }
-.viz-note { font-size: 12px; color: #666666; margin: 2px 10px; }
-.viz-message { font-size: 13px; color: #191919; padding: 14px 16px; }
-.viz-error { color: #9c2b2b; }
-.viz-tooltip {
-  position: absolute; z-index: 5; pointer-events: none; max-width: 320px;
-  background: #ffffff; border: 1px solid rgba(11, 11, 11, 0.15); border-radius: 6px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); padding: 6px 9px; font-size: 12px; line-height: 1.5;
-}
-.viz-tooltip-title { font-weight: 600; overflow-wrap: anywhere; }
-.viz-tooltip-row { display: flex; align-items: baseline; gap: 6px; color: #666666; }
-.viz-tooltip-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 2px; align-self: center; }
-.viz-tooltip-key { flex: 1 1 auto; overflow-wrap: anywhere; }
-.viz-tooltip-value { color: #191919; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-.viz-header { padding: 0; border-bottom: 1px solid #e7e7e7; overflow: hidden; }
-.viz-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; }
-.viz-bar-names { flex: 1 1 320px; min-width: 0; font-size: 13px; }
-.viz-bar-file { font-weight: 600; overflow-wrap: anywhere; }
-.viz-bar-meta { color: #666666; margin-left: 12px; font-size: 12px; }
-.viz-bar-buttons { display: flex; align-items: center; gap: 6px; }
-.viz-saved-note { font-size: 12px; color: #006c10; margin-right: 6px; }
-.viz-form { padding: 0; border-right: 1px solid #e7e7e7; background: #f9f9f9; }
-.viz-stage { padding: 12px; background: #ffffff; }
-.viz-form-body { padding: 10px 12px 20px; font-size: 13px; }
-.viz-field { display: block; margin: 8px 0; }
-.viz-field-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
-.viz-field select, .viz-field input[type="text"], .viz-field input[type="number"],
-.viz-save-row input[type="text"] {
-  width: 100%; box-sizing: border-box; padding: 5px 6px; font-size: 13px;
-  border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919;
-}
-.viz-section { margin: 16px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #666666; }
-.viz-hint { font-size: 12px; color: #666666; margin: 4px 0 0; }
-.viz-checks { max-height: 190px; overflow-y: auto; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; padding: 4px 6px; }
-.viz-check { display: block; padding: 2px 0; overflow-wrap: anywhere; }
-.viz-option-check { margin: 8px 0; }
-.viz-button {
-  font-size: 12px; padding: 5px 10px; border: 1px solid #c2c2c2; border-radius: 4px;
-  background: #ffffff; color: #191919; cursor: pointer;
-}
-.viz-button:hover { background: #f1f1f1; }
-.viz-button:disabled { opacity: 0.6; cursor: default; }
-.viz-button-primary { background: #1b64be; border-color: #1b64be; color: #ffffff; }
-.viz-button-primary:hover { background: #1757ac; }
-.viz-save { width: 420px; max-width: 80vw; font-size: 13px; }
-.viz-save-row { display: block; margin: 8px 0; }
-.viz-save-label { display: block; font-size: 12px; color: #666666; margin-bottom: 3px; }
-.viz-save-check { display: block; margin: 10px 0 4px; }
-.viz-save-hint { font-size: 12px; color: #666666; margin: 6px 0; }
-.viz-save-status { font-size: 12px; min-height: 18px; margin: 8px 0; color: #191919; }
-.viz-save-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-
-/* A chart drawn under a chart link in a Copilot answer */
-.copilot-chart { margin: 8px 0 12px; border: 1px solid #e7e7e7; border-radius: 8px; background: #ffffff; overflow: hidden; }
-.copilot-chart-body { min-height: 120px; }
-.copilot-chart-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid #e7e7e7; background: #f9f9f9; font-size: 12px; }
-.copilot-chart-bar .viz-saved-note { color: #006c10; }
-.copilot-chart-spacer { flex: 1 1 auto; }
-.copilot-chart-bar a.viz-button { text-decoration: none; }

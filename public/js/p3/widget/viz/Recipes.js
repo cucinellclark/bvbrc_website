@@ -9,6 +9,7 @@
  *   parseTable(text, fileName)   text of a tsv/csv file -> {columns, rows}
  *   suggest(table)               a reasonable first spec for a table
  *   validateSpec(spec, table)    -> {ok, errors, spec (cleaned)}
+ *   applyFilters(table, filters) the table with only the rows the spec's filters keep
  *   shape(spec, table)           -> a plain "model" the drawing code renders
  *   encodeSpec / decodeSpec      spec <-> one URL-safe value
  *   buildLink / parseLink        /view/Visualize/<file path>#spec=<value>
@@ -68,6 +69,9 @@
         },
         {
           key: 'top', label: 'Show the top', type: 'number', min: 1, max: 200, 'default': 25
+        },
+        {
+          key: 'sort', label: 'Order', type: 'choice', choices: ['largest', 'smallest', 'file', 'name'], labels: ['Largest first', 'Smallest first', 'File order', 'A to Z'], 'default': 'largest'
         }
       ]
     },
@@ -90,6 +94,9 @@
         },
         {
           key: 'normalize', label: 'Show as percent', type: 'boolean', 'default': false
+        },
+        {
+          key: 'sort', label: 'Order', type: 'choice', choices: ['largest', 'smallest', 'file', 'name'], labels: ['Largest total first', 'Smallest total first', 'File order', 'A to Z'], 'default': 'file'
         }
       ]
     },
@@ -124,6 +131,9 @@
       options: [
         {
           key: 'top', label: 'Most groups shown', type: 'number', min: 1, max: 60, 'default': 20
+        },
+        {
+          key: 'sort', label: 'Order', type: 'choice', choices: ['largest', 'smallest', 'file', 'name'], labels: ['Highest median first', 'Lowest median first', 'File order', 'A to Z'], 'default': 'file'
         }
       ]
     },
@@ -205,12 +215,75 @@
         },
         {
           key: 'top', label: 'Most rows shown', type: 'number', min: 2, max: 200, 'default': 50
+        },
+        {
+          key: 'sort', label: 'Row order', type: 'choice', choices: ['largest', 'smallest', 'file', 'name'], labels: ['Highest average first', 'Lowest average first', 'File order', 'A to Z'], 'default': 'file'
         }
       ]
     }
   ];
 
   var MAX_HEATMAP_COLUMNS = 40;
+
+  // Row filters, kept in the spec as filters: [{col, op, value}].
+  // kind: the columns a condition fits. value: what it needs beside the column.
+  var MAX_FILTERS = 6;
+  var MAX_FILTER_VALUES = 30;
+  var MAX_FILTER_TEXT = 100;
+  var MAX_SPEC_CHARS = 32000;
+  // Colors a chart may be given, kept in the spec as colors: {main, series, up, down, scale, diverging, reverse}.
+  // A color is always "#rrggbb"; a scale is one of the names below (the drawing code holds their colors).
+  var MAX_SERIES_COLORS = 12;
+  var MAX_SERIES_NAME = 200;
+  var COLOR_SCALES = [
+    { id: 'blue', label: 'Blue' }, { id: 'green', label: 'Green' }, { id: 'orange', label: 'Orange' },
+    { id: 'violet', label: 'Violet' }, { id: 'gray', label: 'Gray' }
+  ];
+  var DIVERGING_SCALES = [{ id: 'blue_red', label: 'Blue to red' }, { id: 'purple_green', label: 'Purple to green' }];
+  // Text and axis settings, kept in the spec as text: {subtitle, caption, notes} and
+  // axes: {x, y}, each {title, hideTitle, min, max, format: {style, decimals, suffix}}.
+  var MAX_AXIS_TITLE = 80;
+  var MAX_SUBTITLE = 200;
+  var MAX_CAPTION = 500;
+  var MAX_SUFFIX = 8;
+  // Figure settings: size {width, height, unit, dpi}, labels {values, top, names},
+  // lines [{axis, value, label}], marks {pointSize, opacity, lineWidth}, legend.
+  var MAX_LINES = 4;
+  var MAX_LABEL_NAMES = 30;
+  var MAX_POINT_LABELS = 80;
+  var SIZE_LIMITS = { px: { width: [200, 4000], height: [120, 4000] }, mm: { width: [50, 500], height: [30, 500] } };
+  var PNG_DPI = [96, 150, 300, 600];
+  var LEGEND_PLACES = [
+    { id: 'top', label: 'Above the chart' }, { id: 'bottom', label: 'Below the chart' },
+    { id: 'right', label: 'To the right' }, { id: 'none', label: 'Hidden' }
+  ];
+  var TEXT_SIZES = [5, 6, 7, 8, 9, 10, 12, 14]; // points
+  var NUMBER_STYLES = [
+    { id: 'auto', label: 'Automatic' }, { id: 'plain', label: 'Plain (1,234.50)' }, { id: 'scientific', label: 'Scientific (1.23e+3)' }
+  ];
+  var EMPTY_LABEL = '(empty)'; // how a cell with no value is named in charts and in filter value lists
+  var FILTER_OPS = [
+    // id, label, kind, value
+    ['gt', 'is more than', 'number', 'number'],
+    ['ge', 'is at least', 'number', 'number'],
+    ['lt', 'is less than', 'number', 'number'],
+    ['le', 'is at most', 'number', 'number'],
+    ['between', 'is between', 'number', 'range'],
+    ['eq', 'equals', 'number', 'number'],
+    ['ne', 'does not equal', 'number', 'number'],
+    ['in', 'is one of', 'text', 'list'],
+    ['not_in', 'is not one of', 'text', 'list'],
+    ['contains', 'contains', 'text', 'text'],
+    ['not_contains', 'does not contain', 'text', 'text'],
+    ['filled', 'has a value', 'any', 'none'],
+    ['empty', 'is empty', 'any', 'none']
+  ].map(function (o) {
+    return {
+      id: o[0], label: o[1], kind: o[2], value: o[3]
+    };
+  });
+  var FILTER_OP_BY_ID = {};
+  FILTER_OPS.forEach(function (o) { FILTER_OP_BY_ID[o.id] = o; });
 
   var RECIPE_BY_ID = {};
   RECIPES.forEach(function (r) { RECIPE_BY_ID[r.id] = r; });
@@ -484,7 +557,611 @@
       }
     });
 
+    var colors = cleanColors(spec.colors);
+    if (colors) clean.colors = colors;
+    var axes = cleanAxes(spec.axes);
+    if (axes) clean.axes = axes;
+    var text = cleanText(spec.text);
+    if (text) clean.text = text;
+    var size = cleanSize(spec.size);
+    if (size) clean.size = size;
+    var labels = cleanLabels(spec.labels);
+    if (labels) clean.labels = labels;
+    var lines = cleanLines(spec.lines);
+    if (lines) clean.lines = lines;
+    var marks = cleanMarks(spec.marks);
+    if (marks) clean.marks = marks;
+    if (hasId(LEGEND_PLACES, spec.legend) && spec.legend !== 'top') clean.legend = spec.legend;
+
+    if (Array.isArray(spec.filters)) {
+      var filters = [];
+      spec.filters.slice(0, MAX_FILTERS).forEach(function (f) {
+        var kept = cleanFilter(f, table, errors);
+        if (kept) filters.push(kept);
+      });
+      if (filters.length) clean.filters = filters;
+    }
+
     return { ok: !errors.length, errors: errors, spec: clean };
+  }
+
+  // ------------------------------------------------------------ text and axes
+
+  function plainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function cleanAxis(a) {
+    if (!plainObject(a)) return null;
+    var out = {};
+    if (typeof a.title === 'string' && a.title.trim()) out.title = a.title.trim().slice(0, MAX_AXIS_TITLE);
+    if (a.hideTitle === true) out.hideTitle = true;
+    var min = filterNumber(a.min);
+    var max = filterNumber(a.max);
+    if (min !== null && max !== null && min >= max) { min = null; max = null; } // not a range
+    if (min !== null) out.min = min;
+    if (max !== null) out.max = max;
+    if (plainObject(a.format)) {
+      var format = {};
+      if (a.format.style === 'plain' || a.format.style === 'scientific') {
+        format.style = a.format.style;
+        var d = filterNumber(a.format.decimals);
+        if (d !== null) format.decimals = Math.min(6, Math.max(0, Math.round(d)));
+      }
+      if (typeof a.format.suffix === 'string' && a.format.suffix.trim()) format.suffix = a.format.suffix.slice(0, MAX_SUFFIX);
+      if (Object.keys(format).length) out.format = format;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  function cleanAxes(axes) {
+    if (!plainObject(axes)) return null;
+    var out = {};
+    ['x', 'y'].forEach(function (which) {
+      var a = cleanAxis(axes[which]);
+      if (a) out[which] = a;
+    });
+    return Object.keys(out).length ? out : null;
+  }
+
+  function cleanText(t) {
+    if (!plainObject(t)) return null;
+    var out = {};
+    if (typeof t.subtitle === 'string' && t.subtitle.trim()) out.subtitle = t.subtitle.trim().slice(0, MAX_SUBTITLE);
+    if (typeof t.caption === 'string' && t.caption.trim()) out.caption = t.caption.trim().slice(0, MAX_CAPTION);
+    if (t.notes === true) out.notes = true;
+    var size = filterNumber(t.size);
+    if (size !== null) out.size = Math.min(16, Math.max(5, size));
+    var nameLength = filterNumber(t.nameLength);
+    if (nameLength !== null) out.nameLength = Math.min(80, Math.max(8, Math.round(nameLength)));
+    return Object.keys(out).length ? out : null;
+  }
+
+  function within(value, range) {
+    return Math.min(range[1], Math.max(range[0], value));
+  }
+
+  /** Figure size: a width, optionally a height, in pixels or millimetres; and the PNG resolution. */
+  function cleanSize(s) {
+    if (!plainObject(s)) return null;
+    var out = {};
+    var unit = s.unit === 'mm' ? 'mm' : 'px';
+    var width = filterNumber(s.width);
+    if (width !== null) {
+      out.width = within(width, SIZE_LIMITS[unit].width);
+      out.unit = unit;
+      var height = filterNumber(s.height);
+      if (height !== null) out.height = within(height, SIZE_LIMITS[unit].height);
+    }
+    if (PNG_DPI.indexOf(s.dpi) >= 0) out.dpi = s.dpi;
+    return Object.keys(out).length ? out : null;
+  }
+
+  function cleanLabels(l) {
+    if (!plainObject(l)) return null;
+    var out = {};
+    if (l.values === false) out.values = false;
+    var top = filterNumber(l.top);
+    if (top !== null && top >= 1) out.top = Math.min(50, Math.round(top));
+    if (Array.isArray(l.names)) {
+      var names = [];
+      l.names.forEach(function (n) {
+        if (typeof n !== 'string' && typeof n !== 'number') return;
+        var text = String(n).trim().slice(0, MAX_FILTER_TEXT);
+        if (text && names.indexOf(text) < 0 && names.length < MAX_LABEL_NAMES) names.push(text);
+      });
+      if (names.length) out.names = names;
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  function cleanLines(list) {
+    if (!Array.isArray(list)) return null;
+    var out = [];
+    list.forEach(function (l) {
+      if (!plainObject(l) || out.length >= MAX_LINES || (l.axis !== 'x' && l.axis !== 'y')) return;
+      var value = filterNumber(l.value);
+      if (value === null) return;
+      var line = { axis: l.axis, value: value };
+      if (typeof l.label === 'string' && l.label.trim()) line.label = l.label.trim().slice(0, 40);
+      out.push(line);
+    });
+    return out.length ? out : null;
+  }
+
+  function cleanMarks(m) {
+    if (!plainObject(m)) return null;
+    var out = {};
+    var pointSize = filterNumber(m.pointSize);
+    if (pointSize !== null) out.pointSize = within(pointSize, [1, 10]);
+    var opacity = filterNumber(m.opacity);
+    if (opacity !== null) out.opacity = within(opacity, [0.1, 1]);
+    var lineWidth = filterNumber(m.lineWidth);
+    if (lineWidth !== null) out.lineWidth = within(lineWidth, [0.5, 6]);
+    return Object.keys(out).length ? out : null;
+  }
+
+  /**
+   * Which of the detail settings mean something for a drawn chart, so the
+   * editor only offers those.
+   */
+  function detailUse(model) {
+    var series = model.colorUse.type === 'series' ? model.colorUse.names.length : 0;
+    var named = model.kind === 'points' && model.points.some(function (p) { return p.label !== undefined && !isNull(p.label); });
+    return {
+      points: model.kind === 'points',
+      pointNames: named,
+      barValues: model.kind === 'bars' && model.series.length === 1,
+      lineWidth: model.kind === 'lines',
+      legend: series > 1 || model.colorUse.type === 'updown',
+      names: model.kind === 'bars' || model.kind === 'box' || model.kind === 'heat' || series > 1,
+      lines: ['x', 'y'].filter(function (which) { return model.axisUse[which] === 'number'; })
+    };
+  }
+
+  /** The reference lines that can be drawn: on a numeric axis, and above zero on a log axis. */
+  function effectiveLines(lines, model) {
+    return (lines || []).filter(function (l) {
+      if (model.axisUse[l.axis] !== 'number') return false;
+      return !((l.axis === 'x' ? model.logX : model.logY) && l.value <= 0);
+    });
+  }
+
+  /**
+   * The points to write a name beside: those asked for by name, then the top
+   * N. "Top" is the most significant for a volcano plot, and the furthest
+   * from the middle of the cloud for a scatter plot.
+   * @returns {Array<{x, y, text}>} in the order they should be placed
+   */
+  function pointLabels(model, labels) {
+    if (model.kind !== 'points' || !labels || (!labels.top && !labels.names)) return [];
+    var pts = model.points.filter(function (p) { return p.label !== undefined && !isNull(p.label); });
+    var out = [];
+    var taken = [];
+    var add = function (p) {
+      if (taken.indexOf(p) >= 0 || out.length >= MAX_POINT_LABELS) return;
+      taken.push(p);
+      out.push({ x: p.x, y: p.y, text: String(p.label).trim() });
+    };
+    if (labels.names) {
+      var wanted = {};
+      labels.names.forEach(function (n) { wanted['$' + n.toLowerCase()] = 1; });
+      pts.forEach(function (p) { if (wanted['$' + String(p.label).trim().toLowerCase()]) add(p); });
+    }
+    if (labels.top) {
+      var ranked;
+      if (model.recipe === 'volcano') {
+        var hits = pts.filter(function (p) { return p.c !== 'Not significant'; });
+        ranked = (hits.length ? hits : pts).slice().sort(function (a, b) { return b.y - a.y || Math.abs(b.x) - Math.abs(a.x); });
+      } else {
+        var place = function (v, log) { return log ? Math.log(v) : v; };
+        var stat = function (key, log) {
+          var values = pts.map(function (p) { return place(p[key], log); });
+          var mean = values.reduce(function (a, b) { return a + b; }, 0) / (values.length || 1);
+          return { mean: mean, sd: Math.sqrt(variance(values)) || 1 };
+        };
+        var sx = stat('x', model.logX);
+        var sy = stat('y', model.logY);
+        var far = function (p) {
+          var dx = (place(p.x, model.logX) - sx.mean) / sx.sd;
+          var dy = (place(p.y, model.logY) - sy.mean) / sy.sd;
+          return dx * dx + dy * dy;
+        };
+        ranked = pts.slice().sort(function (a, b) { return far(b) - far(a); });
+      }
+      var before = out.length;
+      for (var i = 0; i < ranked.length && out.length - before < labels.top; i++) add(ranked[i]);
+    }
+    return out;
+  }
+
+  /**
+   * What each axis of a drawn chart is: 'number' (title, range and number
+   * format apply), 'title' (names along it; only the title applies) or null.
+   */
+  function axisUse(model) {
+    if (model.kind === 'bars') return { x: 'number', y: null };
+    if (model.kind === 'hist') return { x: 'number', y: 'number' };
+    if (model.kind === 'box') return { x: model.xLabel ? 'title' : null, y: 'number' };
+    if (model.kind === 'heat') return { x: model.xLabel ? 'title' : null, y: null };
+    return { x: 'number', y: 'number' };
+  }
+
+  /** The axis settings that apply to this chart; a note says why one is left out. */
+  function effectiveAxes(axes, model) {
+    var out = {};
+    ['x', 'y'].forEach(function (which) {
+      var use = model.axisUse[which];
+      var a = axes && axes[which];
+      if (!use || !a) return;
+      var e = {};
+      if (a.title) e.title = a.title;
+      if (a.hideTitle) e.hideTitle = true;
+      if (use === 'number') {
+        var log = which === 'x' ? model.logX : model.logY;
+        if (a.format) e.format = a.format;
+        if (a.min !== undefined) {
+          if (log && a.min <= 0) model.notes.push('A log axis cannot start at or below zero, so its lowest value is left automatic.');
+          else e.min = a.min;
+        }
+        if (a.max !== undefined && !(log && a.max <= 0)) e.max = a.max;
+      }
+      if (Object.keys(e).length) out[which] = e;
+    });
+    return out;
+  }
+
+  /** A note for what an axis range leaves out, so a range never hides data silently. */
+  function rangeNotes(model) {
+    var ax = model.axes;
+    var limited = function (a) { return !!a && (a.min !== undefined || a.max !== undefined); };
+    var out = function (v, a) { return !!a && ((a.min !== undefined && v < a.min) || (a.max !== undefined && v > a.max)); };
+    if (model.empty || (!limited(ax.x) && !limited(ax.y))) return;
+    var n = 0;
+    if (model.kind === 'points') {
+      model.points.forEach(function (p) { if (out(p.x, ax.x) || out(p.y, ax.y)) n++; });
+      if (n) model.notes.push(count(n) + ' points are outside the axis range and are not shown.');
+    } else if (model.kind === 'lines') {
+      model.series.forEach(function (s) {
+        s.points.forEach(function (p) { if (p[1] !== null && (out(p[0], ax.x) || out(p[1], ax.y))) n++; });
+      });
+      if (n) model.notes.push(count(n) + ' values are outside the axis range and are not shown.');
+    } else if (model.kind === 'bars') {
+      model.categories.forEach(function (c, i) {
+        var pos = 0;
+        var neg = 0;
+        model.series.forEach(function (s) { if (s.values[i] > 0) pos += s.values[i]; else neg += s.values[i]; });
+        if ((pos > 0 && out(pos, ax.x)) || (neg < 0 && out(neg, ax.x))) n++;
+      });
+      if (n) model.notes.push(count(n) + ' bars are cut short or hidden by the axis range.');
+    } else if (model.kind === 'hist') {
+      var cut = 0;
+      model.bins.forEach(function (b) {
+        if (ax.x && ((ax.x.min !== undefined && b.x1 <= ax.x.min) || (ax.x.max !== undefined && b.x0 >= ax.x.max))) n += b.count;
+        else if (b.count && out(b.count, ax.y)) cut++;
+      });
+      if (n) model.notes.push(count(n) + ' rows are outside the axis range and are not shown.');
+      if (cut) model.notes.push(count(cut) + ' bars are cut short or hidden by the axis range.');
+    } else if (model.kind === 'box') {
+      model.groups.forEach(function (d) { if (out(d.min, ax.y) || out(d.max, ax.y)) n++; });
+      if (n) model.notes.push(count(n) + ' boxes have values outside the axis range.');
+    }
+  }
+
+  // ------------------------------------------------------------ order
+
+  /** Names in the order people expect: "gene2" before "gene10", case ignored. */
+  function byName(a, b) {
+    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  /** Names put in a chosen order: largest, smallest (by valueOf), name, or as in fileOrder. */
+  function sortNames(names, sort, fileOrder, valueOf) {
+    var out = names.slice();
+    if (sort === 'name') return out.sort(byName);
+    if (sort === 'largest') return out.sort(function (a, b) { return valueOf(b) - valueOf(a); });
+    if (sort === 'smallest') return out.sort(function (a, b) { return valueOf(a) - valueOf(b); });
+    var at = {};
+    fileOrder.forEach(function (name, i) { at['$' + name] = i; });
+    return out.sort(function (a, b) { return at['$' + a] - at['$' + b]; });
+  }
+
+  // ------------------------------------------------------------ colors
+
+  function hexColor(v) {
+    return (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v.toLowerCase() : null;
+  }
+
+  function hasId(list, id) {
+    return list.some(function (item) { return item.id === id; });
+  }
+
+  /** The colors of a spec with everything unknown dropped; null when nothing is left. */
+  function cleanColors(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+    var out = {};
+    ['main', 'up', 'down'].forEach(function (key) {
+      var hex = hexColor(c[key]);
+      if (hex) out[key] = hex;
+    });
+    if (Array.isArray(c.series)) {
+      var seen = {};
+      var series = [];
+      c.series.forEach(function (pair) {
+        if (!Array.isArray(pair) || series.length >= MAX_SERIES_COLORS) return;
+        var name = pair[0];
+        var hex = hexColor(pair[1]);
+        if (typeof name !== 'string' || !name || name.length > MAX_SERIES_NAME || !hex || seen['$' + name]) return;
+        seen['$' + name] = 1;
+        series.push([name, hex]);
+      });
+      if (series.length) out.series = series;
+    }
+    if (hasId(COLOR_SCALES, c.scale)) out.scale = c.scale;
+    if (hasId(DIVERGING_SCALES, c.diverging)) out.diverging = c.diverging;
+    if (c.reverse === true) out.reverse = true;
+    return Object.keys(out).length ? out : null;
+  }
+
+  /**
+   * Give one series (a legend entry, by name) a color, or take its color away
+   * with null. The color belongs to the name, so it stays with that series
+   * when filters change which series are drawn. Changes spec.colors.
+   * @returns {boolean} false when the color cannot be kept
+   */
+  function setSeriesColor(spec, name, hex) {
+    var colors = (spec.colors && typeof spec.colors === 'object') ? spec.colors : {};
+    var list = (Array.isArray(colors.series) ? colors.series : []).filter(function (pair) {
+      return Array.isArray(pair) && pair[0] !== name;
+    });
+    if (hex !== null) {
+      var color = hexColor(hex);
+      if (!color || typeof name !== 'string' || !name || name.length > MAX_SERIES_NAME || list.length >= MAX_SERIES_COLORS) return false;
+      list.push([name, color]);
+    }
+    if (list.length) colors.series = list; else delete colors.series;
+    if (Object.keys(colors).length) spec.colors = colors; else delete spec.colors;
+    return true;
+  }
+
+  function oklab(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    var rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (v) {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : Math.exp(2.4 * Math.log((v + 0.055) / 1.055));
+    });
+    var l = Math.cbrt(0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2]);
+    var m = Math.cbrt(0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2]);
+    var s = Math.cbrt(0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2]);
+    return [
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    ];
+  }
+
+  /**
+   * How different two colors look (OKLab distance x 100). Under about 15, two
+   * marks are hard to tell apart. Infinity when either is not a color.
+   */
+  function colorDistance(a, b) {
+    var x = hexColor(a);
+    var y = hexColor(b);
+    if (!x || !y) return Infinity;
+    var p = oklab(x);
+    var q = oklab(y);
+    var d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    return 100 * Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+  }
+
+  /**
+   * What color means in a drawn chart, which decides what may be changed:
+   * main (one color), series (one per legend name), updown (volcano) or scale.
+   */
+  function colorUse(model) {
+    var names = function (list) { return list.map(function (s) { return s.name; }); };
+    if (model.kind === 'bars') return model.stacked ? { type: 'series', names: names(model.series) } : { type: 'main' };
+    if (model.kind === 'lines') return { type: 'series', names: names(model.series) };
+    if (model.kind === 'heat') return { type: 'scale', diverging: !!model.diverging };
+    if (model.kind === 'points') {
+      if (model.recipe === 'volcano') return { type: 'updown' };
+      if (model.colorKind === 'category') return { type: 'series', names: model.groups.slice() };
+      if (model.colorKind === 'number') return { type: 'scale', diverging: false };
+    }
+    return { type: 'main' };
+  }
+
+  // ------------------------------------------------------------ row filters
+
+  function filterNumber(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (typeof v !== 'string') return null;
+    var x = num(v);
+    return x !== null && isFinite(x) ? x : null;
+  }
+
+  /** A cell as the text "is one of" compares: trimmed, and no longer than a filter value can be. */
+  function filterText(cell) {
+    if (isNull(cell)) return EMPTY_LABEL;
+    return String(cell === undefined || cell === null ? '' : cell).trim().slice(0, MAX_FILTER_TEXT);
+  }
+
+  /**
+   * One filter checked against the table. A filter that is not finished (no
+   * column or no value yet) is left out without a message; one that names a
+   * missing column or does not fit the column's type is left out with one.
+   */
+  function cleanFilter(f, table, errors) {
+    if (!f || typeof f !== 'object' || typeof f.col !== 'string' || !f.col) return null;
+    var col = findColumn(table, f.col);
+    if (!col) {
+      errors.push('The file has no column named "' + f.col.slice(0, 80) + '" to filter by.');
+      return null;
+    }
+    var op = FILTER_OP_BY_ID[f.op];
+    if (!op) {
+      errors.push('Unknown filter condition: ' + String(f.op).slice(0, 40));
+      return null;
+    }
+    if (op.kind === 'number' && col.type !== 'number') {
+      errors.push('"' + col.name + '" is not a numeric column, so the filter "' + op.label + '" cannot be used on it.');
+      return null;
+    }
+    var out = { col: col.name, op: op.id };
+    if (op.value === 'number') {
+      var x = filterNumber(f.value);
+      if (x === null) return null;
+      out.value = x;
+    } else if (op.value === 'range') {
+      if (!Array.isArray(f.value) || f.value.length !== 2) return null;
+      var lo = filterNumber(f.value[0]);
+      var hi = filterNumber(f.value[1]);
+      if (lo === null || hi === null) return null;
+      out.value = lo <= hi ? [lo, hi] : [hi, lo];
+    } else if (op.value === 'text') {
+      if (typeof f.value !== 'string' || !f.value.trim()) return null;
+      out.value = f.value.trim().slice(0, MAX_FILTER_TEXT);
+    } else if (op.value === 'list') {
+      var list = [];
+      (Array.isArray(f.value) ? f.value : []).forEach(function (v) {
+        if (typeof v !== 'string' && typeof v !== 'number') return;
+        var text = filterText(v);
+        if (text && list.indexOf(text) < 0 && list.length < MAX_FILTER_VALUES) list.push(text);
+      });
+      if (!list.length) return null;
+      out.value = list;
+    }
+    return out;
+  }
+
+  /** A cleaned filter as a function of one row. Numeric conditions only keep rows that have a number. */
+  function filterTest(f, table) {
+    var i = colIndex(table, f.col);
+    var v = f.value;
+    var op = f.op;
+    if (op === 'filled') return function (r) { return !isNull(r[i]); };
+    if (op === 'empty') return function (r) { return isNull(r[i]); };
+    if (op === 'contains' || op === 'not_contains') {
+      var want = v.toLowerCase();
+      var keepWith = op === 'contains';
+      return function (r) {
+        return (String(r[i] === undefined ? '' : r[i]).toLowerCase().indexOf(want) >= 0) === keepWith;
+      };
+    }
+    if (op === 'in' || op === 'not_in') {
+      var set = {};
+      v.forEach(function (text) { set['$' + text] = 1; });
+      var keepIn = op === 'in';
+      return function (r) { return (set['$' + filterText(r[i])] === 1) === keepIn; };
+    }
+    return function (r) {
+      var x = num(r[i]);
+      if (x === null) return false;
+      if (op === 'gt') return x > v;
+      if (op === 'ge') return x >= v;
+      if (op === 'lt') return x < v;
+      if (op === 'le') return x <= v;
+      if (op === 'eq') return x === v;
+      if (op === 'ne') return x !== v;
+      return x >= v[0] && x <= v[1]; // between
+    };
+  }
+
+  /**
+   * The table with only the rows every filter keeps. Filters must be cleaned
+   * (validateSpec). rowNumbers holds each kept row's number in the file.
+   */
+  function applyFilters(table, filters) {
+    if (!filters || !filters.length) return table;
+    var tests = filters.map(function (f) { return filterTest(f, table); });
+    var rows = [];
+    var rowNumbers = [];
+    table.rows.forEach(function (r, i) {
+      for (var k = 0; k < tests.length; k++) {
+        if (!tests[k](r)) return;
+      }
+      rows.push(r);
+      rowNumbers.push(table.rowNumbers ? table.rowNumbers[i] : i + 1);
+    });
+    return {
+      columns: table.columns,
+      rows: rows,
+      rowCount: rows.length,
+      rowNumbers: rowNumbers,
+      delimiter: table.delimiter,
+      hasHeader: table.hasHeader,
+      notes: table.notes
+    };
+  }
+
+  /**
+   * Add one value to the values a spec leaves out of a column (an "is not one
+   * of" filter), which is what clicking a bar does. Changes spec.filters.
+   * @returns {boolean} false when the value is already left out or there is no room for it
+   */
+  function leaveOut(spec, colName, value) {
+    var text = filterText(value);
+    var filters = Array.isArray(spec.filters) ? spec.filters : [];
+    var room = null;
+    for (var i = 0; i < filters.length; i++) {
+      var f = filters[i];
+      if (f && f.col === colName && f.op === 'not_in' && Array.isArray(f.value)) {
+        if (f.value.indexOf(text) >= 0) return false;
+        if (!room && f.value.length < MAX_FILTER_VALUES) room = f;
+      }
+    }
+    if (room) {
+      room.value.push(text);
+    } else {
+      if (filters.length >= MAX_FILTERS) return false;
+      filters.push({ col: colName, op: 'not_in', value: [text] });
+    }
+    spec.filters = filters;
+    return true;
+  }
+
+  /** The conditions that fit a column, for the editor. */
+  function filterOps(col) {
+    var numeric = !!col && col.type === 'number';
+    return FILTER_OPS.filter(function (o) {
+      return o.kind === 'any' || (numeric ? o.kind === 'number' : o.kind === 'text');
+    });
+  }
+
+  /**
+   * The values of a column, most common first, for the "is one of" list.
+   * Cells with no value are counted together as "(empty)".
+   * Every value is counted (files are limited in size), so a search of the
+   * list can find a value wherever it is in the file.
+   * @returns {{values: Array<{value: string, count: number}>}}
+   */
+  function columnValues(table, name) {
+    var i = colIndex(table, name);
+    var counts = {};
+    var order = [];
+    if (i >= 0) {
+      table.rows.forEach(function (r) {
+        var key = '$' + filterText(r[i]);
+        if (counts[key] === undefined) {
+          counts[key] = 0;
+          order.push(key);
+        }
+        counts[key]++;
+      });
+    }
+    var values = order.map(function (key) { return { value: key.slice(1), count: counts[key] }; });
+    values.sort(function (a, b) { return b.count - a.count || (a.value < b.value ? -1 : 1); });
+    return { values: values };
+  }
+
+  /** The lowest and highest number in a column, or null when it has none. */
+  function columnRange(table, name) {
+    var values = numericValues(table, colIndex(table, name));
+    if (!values.length) return null;
+    var min = Infinity;
+    var max = -Infinity;
+    values.forEach(function (v) { if (v < min) min = v; if (v > max) max = v; });
+    return { min: min, max: max };
   }
 
   // distinct values are counted up to 10,000 only
@@ -623,11 +1300,16 @@
       var v = agg === 'count' ? g.n : agg === 'mean' ? g.sum / g.n : agg === 'max' ? g.max : g.sum;
       return { name: key, value: v };
     });
-    items.sort(function (a, b) { return b.value - a.value; });
+    // "smallest" keeps the lowest; every other order keeps the largest, then arranges them
+    var sort = spec.opts.sort;
+    items.forEach(function (d, at) { d.at = at; });
+    items.sort(function (a, b) { return sort === 'smallest' ? a.value - b.value : b.value - a.value; });
     if (items.length > spec.opts.top) {
-      model.notes.push('Showing the top ' + spec.opts.top + ' of ' + count(items.length) + ' names.');
+      model.notes.push('Showing the ' + (sort === 'smallest' ? 'lowest ' : 'top ') + spec.opts.top + ' of ' + count(items.length) + ' names.');
       items = items.slice(0, spec.opts.top);
     }
+    if (sort === 'file') items.sort(function (a, b) { return a.at - b.at; });
+    if (sort === 'name') items.sort(function (a, b) { return byName(a.name, b.name); });
     if (skipped) model.notes.push(count(skipped) + ' rows without a number were left out.');
     model.kind = 'bars';
     model.categories = items.map(function (d) { return d.name; });
@@ -687,6 +1369,7 @@
       model.notes.push('Showing the ' + spec.opts.top + ' largest of ' + count(ordered.length) + ' names.');
       ordered = catOrder.slice().sort(function (a, b) { return cats[b].total - cats[a].total; }).slice(0, spec.opts.top);
     }
+    ordered = sortNames(ordered, spec.opts.sort, catOrder, function (name) { return cats[name].total; });
     model.kind = 'bars';
     model.categories = ordered;
     model.stacked = true;
@@ -784,6 +1467,7 @@
       if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push(x);
     });
+    var fileOrder = order.slice();
     if (order.length > spec.opts.top) {
       var total = order.length;
       order.sort(function (a, b) { return groups[b].length - groups[a].length; });
@@ -791,7 +1475,10 @@
       model.notes.push('Showing the ' + spec.opts.top + ' largest of ' + count(total) + ' groups.');
     }
     model.kind = 'box';
-    model.groups = order.map(function (key) { return boxStats(key, groups[key]); });
+    var stats = {};
+    order.forEach(function (key) { stats['$' + key] = boxStats(key, groups[key]); });
+    order = sortNames(order, spec.opts.sort, fileOrder, function (key) { return stats['$' + key].median; });
+    model.groups = order.map(function (key) { return stats['$' + key]; });
     model.xLabel = gi < 0 ? '' : spec.cols.group;
     model.yLabel = spec.cols.value;
   }
@@ -888,7 +1575,8 @@
     model.kind = 'points';
     model.colorKind = 'category';
     model.groups = ['Up', 'Down', 'Not significant'];
-    model.palette = { Up: '#ec4647', Down: '#257de0', 'Not significant': '#b9b9b9' };
+    var chosen = spec.colors || {};
+    model.palette = { Up: chosen.up || '#ec4647', Down: chosen.down || '#257de0', 'Not significant': '#b9b9b9' };
     model.counts = tally;
     // Keep every significant point; sample the rest if the table is very large.
     var sig = points.filter(function (pt) { return pt.c !== 'Not significant'; });
@@ -900,50 +1588,103 @@
     model.yLabel = '-log10(' + spec.cols.p + ')';
   }
 
-  /** Keep the shape of a long series in few points: min and max of each bucket. */
-  function downsample(points, max) {
-    if (points.length <= max) return points;
+  /**
+   * The rows to draw for long series: for each stretch of rows, those holding
+   * the lowest and highest value of every series, so peaks and dips are kept.
+   * All series share these rows, so one x always names one row of the file.
+   * @param {Array} rows  [{x, ys: [number|null, ...]}] ordered by x
+   * @returns {Array} [{row, bucket}]
+   */
+  function pickRows(rows, seriesCount, max) {
+    if (rows.length <= max) return rows.map(function (r, i) { return { row: r, bucket: i }; });
     var buckets = Math.floor(max / 2);
-    var size = points.length / buckets;
+    var size = rows.length / buckets;
     var out = [];
     for (var b = 0; b < buckets; b++) {
       var start = Math.floor(b * size);
-      var end = Math.min(points.length, Math.floor((b + 1) * size));
-      var lo = points[start];
-      var hi = points[start];
-      for (var i = start; i < end; i++) {
-        if (points[i][1] < lo[1]) lo = points[i];
-        if (points[i][1] > hi[1]) hi = points[i];
+      var end = Math.min(rows.length, Math.floor((b + 1) * size));
+      var keep = {};
+      for (var s = 0; s < seriesCount; s++) {
+        var lo = -1;
+        var hi = -1;
+        for (var i = start; i < end; i++) {
+          var y = rows[i].ys[s];
+          if (y !== null) {
+            if (lo < 0 || y < rows[lo].ys[s]) lo = i;
+            if (hi < 0 || y > rows[hi].ys[s]) hi = i;
+          }
+        }
+        if (lo >= 0) { keep[lo] = 1; keep[hi] = 1; }
       }
-      if (lo === hi) out.push(lo);
-      else if (lo[0] <= hi[0]) out.push(lo, hi);
-      else out.push(hi, lo);
+      var kept = Object.keys(keep).map(Number).sort(function (m, n) { return m - n; });
+      if (!kept.length) kept = [start]; // no series has a value here: keep the gap
+      for (var k = 0; k < kept.length; k++) out.push({ row: rows[kept[k]], bucket: b });
     }
     return out;
   }
 
+  /**
+   * Cut one series into the pieces a line may join. A stretch with no value
+   * ends a piece, so a line never crosses missing data.
+   */
+  function lineSegments(picked, s) {
+    var hasValue = {};
+    picked.forEach(function (p) { if (p.row.ys[s] !== null) hasValue[p.bucket] = 1; });
+    var segments = [];
+    var current = null;
+    picked.forEach(function (p) {
+      if (p.row.ys[s] !== null) {
+        if (!current) { current = []; segments.push(current); }
+        current.push([p.row.x, p.row.ys[s]]);
+      } else if (!hasValue[p.bucket]) {
+        current = null;
+      }
+    });
+    return segments;
+  }
+
+  /**
+   * model.series[i] = {name, n, points: [[x, y|null]], segments: [[[x, y]]]}
+   * points has the same rows, in the same order, for every series.
+   */
   function shapeLine(spec, table, model) {
     var xi = spec.cols.x ? colIndex(table, spec.cols.x) : -1;
+    var yis = spec.cols.y.map(function (name) { return colIndex(table, name); });
     var logY = !!spec.opts.logY;
-    var reduced = false;
     var dropped = 0;
-    model.kind = 'lines';
-    model.series = spec.cols.y.map(function (name) {
-      var yi = colIndex(table, name);
-      var pts = [];
-      table.rows.forEach(function (r, rowNumber) {
-        var x = xi < 0 ? rowNumber + 1 : num(r[xi]);
-        var y = num(r[yi]);
-        if (x === null || y === null || !isFinite(x) || !isFinite(y)) return;
-        if (logY && y <= 0) { dropped++; return; }
-        pts.push([x, y]);
+    var missing = yis.map(function () { return 0; });
+    var filled = yis.map(function () { return 0; });
+    var rows = [];
+    table.rows.forEach(function (r, rowNumber) {
+      var x = xi < 0 ? (table.rowNumbers ? table.rowNumbers[rowNumber] : rowNumber + 1) : num(r[xi]);
+      if (x === null || !isFinite(x)) return;
+      rows.push({
+        x: x,
+        ys: yis.map(function (yi, s) {
+          var y = num(r[yi]);
+          if (y === null || !isFinite(y)) { missing[s]++; return null; }
+          if (logY && y <= 0) { dropped++; return null; }
+          filled[s]++;
+          return y;
+        })
       });
-      pts.sort(function (a, b) { return a[0] - b[0]; });
-      var small = downsample(pts, MAX_LINE_POINTS);
-      if (small.length < pts.length) reduced = true;
-      return { name: name, points: small, n: pts.length };
     });
-    if (reduced) model.notes.push('Long series are drawn from the lowest and highest value in each stretch, so peaks and dips are kept.');
+    rows.sort(function (a, b) { return a.x - b.x; });
+    var picked = pickRows(rows, yis.length, MAX_LINE_POINTS);
+    model.kind = 'lines';
+    model.series = spec.cols.y.map(function (name, s) {
+      return {
+        name: name,
+        n: filled[s],
+        points: picked.map(function (p) { return [p.row.x, p.row.ys[s]]; }),
+        segments: lineSegments(picked, s)
+      };
+    });
+    if (rows.length > MAX_LINE_POINTS) model.notes.push('Long series are drawn from the lowest and highest value in each stretch, so peaks and dips are kept.');
+    var gaps = spec.cols.y.map(function (name, s) {
+      return missing[s] ? name + ' (' + count(missing[s]) + ')' : '';
+    }).filter(Boolean);
+    if (gaps.length) model.notes.push('Rows without a value, out of ' + count(rows.length) + ': ' + gaps.join(', ') + '. Lines are not drawn across missing values.');
     if (dropped) model.notes.push(count(dropped) + ' values at or below zero cannot be shown on a log axis.');
     model.logY = logY;
     model.xLabel = xi < 0 ? 'Row' : spec.cols.x;
@@ -1055,6 +1796,18 @@
       keep = rankDescending(spread).slice(0, spec.opts.top).sort(function (a, b) { return a - b; });
       model.notes.push('Showing the ' + spec.opts.top + ' rows that vary most, of ' + count(rowOrder.length) + '.');
     }
+    var rowSort = spec.opts.sort;
+    if (rowSort === 'name') {
+      keep.sort(function (a, b) { return byName(rowOrder[a], rowOrder[b]); });
+    } else if (rowSort === 'largest' || rowSort === 'smallest') {
+      var average = raw.map(function (r) {
+        var n = 0;
+        var sum = 0;
+        r.forEach(function (v) { if (v !== null) { n++; sum += v; } });
+        return n ? sum / n : 0;
+      });
+      keep.sort(function (a, b) { return rowSort === 'largest' ? average[b] - average[a] : average[a] - average[b]; });
+    }
     var lo = Infinity;
     var hi = -Infinity;
     keep.forEach(function (i) {
@@ -1086,6 +1839,8 @@
     return indexRange(values.length).sort(function (a, b) { return values[b] - values[a]; });
   }
 
+  var PICK_FIELD = { bar: 'label', stacked_bar: 'label', box: 'group' };
+
   var SHAPERS = {
     bar: shapeBar,
     stacked_bar: shapeStacked,
@@ -1104,16 +1859,37 @@
   function shape(spec, table) {
     var checked = validateSpec(spec, table);
     if (!checked.ok) return { error: checked.errors };
+    var data = applyFilters(table, checked.spec.filters);
     var model = {
-      recipe: checked.spec.recipe, title: checked.spec.title || '', notes: table.notes.slice(), rowCount: table.rowCount
+      recipe: checked.spec.recipe, title: checked.spec.title || '', notes: table.notes.slice(), rowCount: data.rowCount, totalRows: table.rowCount
     };
-    SHAPERS[checked.spec.recipe](checked.spec, table, model);
+    if (data !== table) {
+      model.filtered = true;
+      model.notes.push('Filters keep ' + count(data.rowCount) + ' of ' + count(table.rowCount) + ' rows.');
+    }
+    model.colors = checked.spec.colors || {};
+    SHAPERS[checked.spec.recipe](checked.spec, data, model);
+    model.colorUse = colorUse(model);
+    model.text = checked.spec.text || {};
+    model.axisUse = axisUse(model);
+    model.axes = effectiveAxes(checked.spec.axes, model);
+    model.size = checked.spec.size || {};
+    model.marks = checked.spec.marks || {};
+    model.labels = checked.spec.labels || {};
+    model.legend = checked.spec.legend || 'top';
+    model.lines = effectiveLines(checked.spec.lines, model);
+    model.detailUse = detailUse(model);
+    model.pointLabels = pointLabels(model, checked.spec.labels);
+    // the column whose values are the bars or boxes, so one can be left out by clicking it
+    var named = PICK_FIELD[checked.spec.recipe];
+    if (named && checked.spec.cols[named]) model.pickColumn = checked.spec.cols[named];
     model.empty = (model.kind === 'bars' && !model.categories.length)
       || (model.kind === 'hist' && !model.bins.length)
       || (model.kind === 'box' && !model.groups.length)
       || (model.kind === 'points' && !model.points.length)
-      || (model.kind === 'lines' && !model.series.some(function (s) { return s.points.length; }))
+      || (model.kind === 'lines' && !model.series.some(function (s) { return s.n; }))
       || (model.kind === 'heat' && (!model.rows.length || !model.cols.length));
+    rangeNotes(model);
     return model;
   }
 
@@ -1136,7 +1912,7 @@
 
   /** The reverse; null when the value is not a spec. Limits the size it will read. */
   function decodeSpec(value) {
-    if (typeof value !== 'string' || !value || value.length > 8000) return null;
+    if (typeof value !== 'string' || !value || value.length > MAX_SPEC_CHARS) return null;
     try {
       var b64 = value.replace(/-/g, '+').replace(/_/g, '/');
       while (b64.length % 4) b64 += '=';
@@ -1267,6 +2043,26 @@
     findColumn: findColumn,
     defaultOptions: defaultOptions,
     validateSpec: validateSpec,
+    MAX_FILTERS: MAX_FILTERS,
+    MAX_FILTER_VALUES: MAX_FILTER_VALUES,
+    FILTER_OPS: FILTER_OPS,
+    filterOps: filterOps,
+    applyFilters: applyFilters,
+    leaveOut: leaveOut,
+    COLOR_SCALES: COLOR_SCALES,
+    NUMBER_STYLES: NUMBER_STYLES,
+    LEGEND_PLACES: LEGEND_PLACES,
+    TEXT_SIZES: TEXT_SIZES,
+    PNG_DPI: PNG_DPI,
+    SIZE_LIMITS: SIZE_LIMITS,
+    MAX_LINES: MAX_LINES,
+    DIVERGING_SCALES: DIVERGING_SCALES,
+    setSeriesColor: setSeriesColor,
+    colorDistance: colorDistance,
+    canLeaveOut: function (recipeId) { return !!PICK_FIELD[recipeId]; },
+    EMPTY_LABEL: EMPTY_LABEL,
+    columnValues: columnValues,
+    columnRange: columnRange,
     suggest: suggest,
     starter: starter,
     shape: shape,

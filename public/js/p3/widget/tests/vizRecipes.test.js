@@ -83,7 +83,7 @@ describe('validateSpec', () => {
     }, t);
     expect(r.ok).toBe(true);
     expect(r.spec).toEqual({
-      v: 1, recipe: 'bar', cols: { label: 'gene', value: 'baseMean' }, opts: { agg: 'sum', top: 200 }
+      v: 1, recipe: 'bar', cols: { label: 'gene', value: 'baseMean' }, opts: { agg: 'sum', top: 200, sort: 'largest' }
     });
   });
 
@@ -199,6 +199,38 @@ describe('shape', () => {
     expect(Math.max.apply(null, m.series[0].points.map((p) => p[1]))).toBe(999);
   });
 
+  test('long series share the same rows, so one x never mixes values from different rows', () => {
+    const rows = ['a\tb'];
+    for (let i = 1; i <= 5000; i++) rows.push(((i * 7919) % 1000) + '\t' + ((i * 104729) % 1000));
+    const t = R.parseTable(rows.join('\n'), 'x.tsv');
+    const m = R.shape({ recipe: 'line', cols: { y: ['a', 'b'] } }, t);
+    expect(m.series[0].points.length).toBeLessThan(5000);
+    m.series[0].points.forEach((p, k) => {
+      const q = m.series[1].points[k];
+      expect(q[0]).toBe(p[0]);
+      expect([String(p[1]), String(q[1])]).toEqual(t.rows[p[0] - 1]);
+    });
+  });
+
+  test('a line stops at missing values, and the note says how many there are', () => {
+    const t = R.parseTable('pos\ta\tb\n1\t5\t1\n2\t6\t1\n3\tNA\t1\n4\t7\t1\n5\tNA\t1\n6\t8\t1\n7\t9\t1\n', 'x.tsv');
+    const m = R.shape({ recipe: 'line', cols: { x: 'pos', y: ['a', 'b'] } }, t);
+    expect(m.series[0].segments).toEqual([[[1, 5], [2, 6]], [[4, 7]], [[6, 8], [7, 9]]]);
+    expect(m.series[0].points[2]).toEqual([3, null]);
+    expect(m.series[1].segments.length).toBe(1);
+    expect(m.series[0].n).toBe(5);
+    expect(m.notes.join(' ')).toMatch(/out of 7: a \(2\)\. /);
+  });
+
+  test('a long series keeps a gap that is wider than one stretch', () => {
+    const rows = ['pos\ty'];
+    for (let i = 1; i <= 10000; i++) rows.push(i + '\t' + (i > 4000 && i <= 6000 ? 'NA' : i % 10));
+    const m = R.shape({ recipe: 'line', cols: { x: 'pos', y: ['y'] } }, R.parseTable(rows.join('\n'), 'x.tsv'));
+    expect(m.series[0].segments.length).toBe(2);
+    expect(m.series[0].segments[0].slice(-1)[0][0]).toBeLessThanOrEqual(4000);
+    expect(m.series[0].segments[1][0][0]).toBeGreaterThan(6000);
+  });
+
   test('heatmap from a wide table: all numeric columns when none are named', () => {
     const t = R.parseTable('gene\ts1\ts2\ts3\tnote\ng1\t1\t2\t3\tx\ng2\t5\t5\t5\ty\ng3\t0\tNA\t9\tz\n', 'x.tsv');
     const m = R.shape({ recipe: 'heatmap', cols: { label: 'gene' } }, t);
@@ -237,6 +269,446 @@ describe('shape', () => {
 
   test('an invalid spec gives errors, not a chart', () => {
     expect(R.shape({ recipe: 'scatter', cols: { x: 'gene', y: 'padj' } }, R.parseTable(DE, 'x.tsv')).error).toBeTruthy();
+  });
+});
+
+describe('row filters', () => {
+  const T = R.parseTable([
+    'gene\ttype\tscore\tnote',
+    'g1\tsnp\t5\talpha',
+    'g2\tindel\t12\t',
+    'g3\tsnp\t20\tBeta one',
+    'g4\tsnp\tNA\tbeta two',
+    'g5\tother\t7\tgamma',
+    'g6\tsnp\t9\tdelta',
+    'g7\tindel\t3\tepsilon',
+    'g8\tsnp\t15\tzeta',
+    'g9\tsnp\t11\teta',
+    'g10\tother\t2\ttheta'
+  ].join('\n'), 'x.tsv');
+  const bar = (filters) => R.shape({ recipe: 'bar', cols: { label: 'gene', value: 'score' }, filters }, T);
+  const kept = (filters) => bar(filters).categories.slice().sort();
+
+  test('the table reads as expected', () => {
+    expect(T.columns.map((c) => c.type)).toEqual(['text', 'text', 'number', 'text']);
+  });
+
+  test('numeric conditions keep only rows with a number that passes', () => {
+    expect(kept([{ col: 'score', op: 'ge', value: 12 }])).toEqual(['g2', 'g3', 'g8']);
+    expect(kept([{ col: 'score', op: 'lt', value: '5' }])).toEqual(['g10', 'g7']);
+    expect(kept([{ col: 'score', op: 'between', value: [9, 5] }])).toEqual(['g1', 'g5', 'g6']);
+    expect(kept([{ col: 'score', op: 'ne', value: 5 }]).length).toBe(8);
+  });
+
+  test('text conditions: one of, not one of, contains (any case)', () => {
+    expect(kept([{ col: 'type', op: 'in', value: ['indel', 'other'] }])).toEqual(['g10', 'g2', 'g5', 'g7']);
+    expect(kept([{ col: 'type', op: 'not_in', value: ['snp'] }])).toEqual(['g10', 'g2', 'g5', 'g7']);
+    expect(kept([{ col: 'note', op: 'contains', value: 'BETA' }])).toEqual(['g3']);
+    expect(R.applyFilters(T, R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters: [{ col: 'note', op: 'contains', value: 'beta' }] }, T).spec.filters).rowCount).toBe(2);
+  });
+
+  test('has a value / is empty', () => {
+    expect(kept([{ col: 'note', op: 'empty' }])).toEqual(['g2']);
+    expect(R.shape({ recipe: 'bar', cols: { label: 'gene' }, filters: [{ col: 'score', op: 'empty' }] }, T).categories).toEqual(['g4']);
+  });
+
+  test('every filter must pass, rows are filtered before values are added up, and a note says how many are kept', () => {
+    const m = R.shape({
+      recipe: 'bar', cols: { label: 'type', value: 'score' }, filters: [{ col: 'score', op: 'gt', value: 4 }, { col: 'type', op: 'not_in', value: ['other'] }]
+    }, T);
+    expect(m.categories).toEqual(['snp', 'indel']);
+    expect(m.series[0].values).toEqual([60, 12]);
+    expect([m.rowCount, m.totalRows, m.filtered]).toEqual([6, 10, true]);
+    expect(m.notes.join(' ')).toMatch(/Filters keep 6 of 10 rows/);
+  });
+
+  test('no filters: the same table, no note', () => {
+    expect(R.applyFilters(T, undefined)).toBe(T);
+    expect(bar(undefined).filtered).toBeUndefined();
+    expect(bar([]).notes.join(' ')).not.toMatch(/Filters keep/);
+  });
+
+  test('nothing passes: an empty chart that says so', () => {
+    const m = bar([{ col: 'score', op: 'gt', value: 1000 }]);
+    expect([m.empty, m.rowCount, m.filtered]).toEqual([true, 0, true]);
+  });
+
+  test('a line drawn by row number keeps each row\'s number in the file', () => {
+    const m = R.shape({ recipe: 'line', cols: { y: ['score'] }, filters: [{ col: 'type', op: 'in', value: ['indel'] }] }, T);
+    expect(m.series[0].points).toEqual([[2, 12], [7, 3]]);
+  });
+
+  test('an unfinished filter is left out quietly; a wrong one is left out with a message', () => {
+    const check = (filters) => R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters }, T);
+    const unfinished = check([{ col: '', op: '' }, { col: 'score', op: 'gt' }, { col: 'score', op: 'between', value: [1, null] },
+      { col: 'type', op: 'in', value: [] }, { col: 'note', op: 'contains', value: '  ' }, null]);
+    expect(unfinished.ok).toBe(true);
+    expect(unfinished.spec.filters).toBeUndefined();
+    const wrong = check([{ col: 'nope', op: 'filled' }, { col: 'type', op: 'gt', value: 1 }, { col: 'score', op: 'evil', value: 1 }, { col: 'SCORE', op: 'le', value: 9 }]);
+    expect(wrong.errors.length).toBe(3);
+    expect(wrong.spec.filters).toEqual([{ col: 'score', op: 'le', value: 9 }]);
+  });
+
+  test('limits: number of filters, number and length of listed values; unknown keys dropped', () => {
+    const many = [];
+    for (let i = 0; i < 20; i++) many.push({ col: 'score', op: 'gt', value: i, extra: 'x' });
+    const values = [];
+    for (let i = 0; i < 100; i++) values.push('v' + i);
+    values.push('y'.repeat(500));
+    const s = R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters: many }, T).spec;
+    expect(s.filters.length).toBe(R.MAX_FILTERS);
+    expect(s.filters[0]).toEqual({ col: 'score', op: 'gt', value: 0 });
+    const listed = R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters: [{ col: 'type', op: 'in', value: values }] }, T).spec.filters[0].value;
+    expect(listed.length).toBe(R.MAX_FILTER_VALUES);
+    expect(R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters: [{ col: 'type', op: 'in', value: ['y'.repeat(500)] }] }, T).spec.filters[0].value[0].length).toBe(100);
+  });
+
+  test('filters survive a link, even the largest set', () => {
+    const values = [];
+    for (let i = 0; i < 30; i++) values.push(String(i).repeat(50).slice(0, 100));
+    const filters = [];
+    for (let i = 0; i < R.MAX_FILTERS; i++) filters.push({ col: 'type', op: 'in', value: values });
+    const spec = R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, filters }, T).spec;
+    expect(R.parseLink(R.buildLink('/u@x.org/home/a.tsv', spec)).spec).toEqual(spec);
+  });
+
+  test('editor helpers: conditions by column type, values by how common, numeric range', () => {
+    expect(R.filterOps(R.findColumn(T, 'score')).map((o) => o.id)).toEqual(['gt', 'ge', 'lt', 'le', 'between', 'eq', 'ne', 'filled', 'empty']);
+    expect(R.filterOps(R.findColumn(T, 'type')).map((o) => o.id)).toEqual(['in', 'not_in', 'contains', 'not_contains', 'filled', 'empty']);
+    expect(R.columnValues(T, 'type')).toEqual({
+      values: [{ value: 'snp', count: 6 }, { value: 'indel', count: 2 }, { value: 'other', count: 2 }]
+    });
+    expect(R.columnRange(T, 'score')).toEqual({ min: 2, max: 20 });
+    expect(R.columnRange(T, 'note')).toBe(null);
+  });
+
+  test('cells with no value are the value "(empty)": listed, and can be left out or shown alone', () => {
+    const t = R.parseTable('id\tgroup\tn\na\tx\t1\nb\t\t2\nc\tNA\t3\nd\ty\t4\ne\tx\t5\nf\t-\t6\n', 't.tsv');
+    expect(R.columnValues(t, 'group').values).toEqual([
+      { value: '(empty)', count: 3 }, { value: 'x', count: 2 }, { value: 'y', count: 1 }
+    ]);
+    const ids = (filters) => R.shape({ recipe: 'bar', cols: { label: 'id' }, filters }, t).categories.slice().sort();
+    expect(ids([{ col: 'group', op: 'not_in', value: ['(empty)'] }])).toEqual(['a', 'd', 'e']);
+    expect(ids([{ col: 'group', op: 'in', value: ['(empty)', 'y'] }])).toEqual(['b', 'c', 'd', 'f']);
+  });
+
+  test('the value list holds every value, so the last rows of a long file can be found (HTSeq counts)', () => {
+    const rows = [];
+    for (let i = 1; i <= 6000; i++) rows.push('fig|1.2.peg.' + i + '\t' + (i % 90));
+    rows.push('__no_feature\t1880000', '__ambiguous\t107800');
+    const t = R.parseTable(rows.join('\n'), 'gene_counts_matrix.tsv');
+    const found = R.columnValues(t, 'column_1').values.filter((d) => d.value.indexOf('__') === 0).map((d) => d.value);
+    expect(found).toEqual(['__ambiguous', '__no_feature']);
+  });
+
+  test('leaving a value out by clicking its bar: one "is not one of" filter per column, no repeats', () => {
+    const t = R.parseTable('id\tgroup\tn\na\tx\t1\nb\t\t2\nc\tNA\t3\nd\ty\t4\ne\tx\t5\nf\t-\t6\n', 't.tsv');
+    const spec = { recipe: 'bar', cols: { label: 'group' } };
+    const before = R.shape(spec, t);
+    expect(before.pickColumn).toBe('group');
+    expect(before.categories).toEqual(['(empty)', 'x', 'y']);
+    expect(R.leaveOut(spec, before.pickColumn, '(empty)')).toBe(true);
+    expect(R.leaveOut(spec, 'group', '(empty)')).toBe(false);
+    expect(R.leaveOut(spec, 'group', 'y')).toBe(true);
+    expect(spec.filters).toEqual([{ col: 'group', op: 'not_in', value: ['(empty)', 'y'] }]);
+    expect(R.shape(spec, t).categories).toEqual(['x']);
+    expect(R.leaveOut(spec, 'id', 'a')).toBe(true);
+    expect(spec.filters.length).toBe(2);
+  });
+
+  test('leaving out: a full list starts another filter, and stops when there is no room', () => {
+    const spec = { recipe: 'bar', cols: { label: 'gene' } };
+    let added = 0;
+    for (let i = 0; i < 500; i++) if (R.leaveOut(spec, 'gene', 'v' + i)) added++;
+    expect(added).toBe(R.MAX_FILTERS * R.MAX_FILTER_VALUES);
+    expect(spec.filters.length).toBe(R.MAX_FILTERS);
+  });
+
+  test('only charts whose bars or boxes are values of one column can be clicked to leave out', () => {
+    expect(R.shape({ recipe: 'box', cols: { value: 'score', group: 'type' } }, T).pickColumn).toBe('type');
+    expect(R.shape({ recipe: 'box', cols: { value: 'score' } }, T).pickColumn).toBeUndefined();
+    expect(R.shape({ recipe: 'histogram', cols: { value: 'score' } }, T).pickColumn).toBeUndefined();
+  });
+});
+
+describe('order', () => {
+  const T = R.parseTable('gene\tgroup\ta\tb\ngene10\tx\t5\t1\ngene2\ty\t9\t1\nGene1\tx\t1\t7\ngene3\tz\t7\t2\n', 'x.tsv');
+  const bars = (opts) => R.shape({ recipe: 'bar', cols: { label: 'gene', value: 'a' }, opts }, T);
+
+  test('ranked bars: largest first unless asked; names sort the way people read them', () => {
+    expect(bars({}).categories).toEqual(['gene2', 'gene3', 'gene10', 'Gene1']);
+    expect(bars({ sort: 'smallest' }).categories).toEqual(['Gene1', 'gene10', 'gene3', 'gene2']);
+    expect(bars({ sort: 'file' }).categories).toEqual(['gene10', 'gene2', 'Gene1', 'gene3']);
+    expect(bars({ sort: 'name' }).categories).toEqual(['Gene1', 'gene2', 'gene3', 'gene10']);
+    expect(bars({ sort: 'sideways' }).categories).toEqual(bars({}).categories);
+  });
+
+  test('when names are left out, "smallest" keeps the lowest and every other order keeps the largest', () => {
+    expect(bars({ sort: 'smallest', top: 2 }).categories).toEqual(['Gene1', 'gene10']);
+    expect(bars({ sort: 'smallest', top: 2 }).notes.join(' ')).toMatch(/lowest 2 of 4/);
+    expect(bars({ sort: 'file', top: 2 }).categories).toEqual(['gene2', 'gene3']);
+    expect(bars({ sort: 'name', top: 3 }).categories).toEqual(['gene2', 'gene3', 'gene10']);
+    expect(bars({ sort: 'name', top: 3 }).series[0].values).toEqual([9, 7, 5]);
+  });
+
+  test('stacked bars keep file order by default and can go by total', () => {
+    const stacked = (opts) => R.shape({ recipe: 'stacked_bar', cols: { label: 'gene', values: ['a', 'b'] }, opts }, T);
+    expect(stacked({}).categories).toEqual(['gene10', 'gene2', 'Gene1', 'gene3']);
+    expect(stacked({ sort: 'largest' }).categories).toEqual(['gene2', 'gene3', 'Gene1', 'gene10']);
+    expect(stacked({ sort: 'largest' }).series[0].values).toEqual([9, 7, 1, 5]);
+    expect(stacked({ top: 2 }).categories).toEqual(['gene2', 'gene3']);
+  });
+
+  test('box plots by median, heatmap rows by average', () => {
+    const box = (opts) => R.shape({ recipe: 'box', cols: { value: 'a', group: 'group' }, opts }, T).groups.map((g) => g.name);
+    expect(box({})).toEqual(['x', 'y', 'z']);
+    expect(box({ sort: 'largest' })).toEqual(['y', 'z', 'x']);
+    expect(box({ sort: 'smallest' })).toEqual(['x', 'z', 'y']);
+    const heat = (opts) => R.shape({ recipe: 'heatmap', cols: { label: 'gene', values: ['a', 'b'] }, opts }, T);
+    expect(heat({}).rows).toEqual(['gene10', 'gene2', 'Gene1', 'gene3']);
+    expect(heat({ sort: 'largest' }).rows).toEqual(['gene2', 'gene3', 'Gene1', 'gene10']);
+    expect(heat({ sort: 'largest' }).cells[0]).toEqual([9, 1]);
+    expect(heat({ sort: 'name' }).rows).toEqual(['Gene1', 'gene2', 'gene3', 'gene10']);
+  });
+});
+
+describe('text and axes', () => {
+  const T = R.parseTable('gene\tgroup\ta\tb\ng1\tx\t1\t10\ng2\ty\t5\t-20\ng3\tx\t9\t30\ng4\ty\t50\t40\n', 'x.tsv');
+  const clean = (extra) => R.validateSpec(Object.assign({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }, extra), T).spec;
+
+  test('axis settings from a link: text is trimmed and cut, numbers checked, the rest dropped', () => {
+    expect(clean({
+      axes: {
+        x: { title: '  Depth  ', min: '0', max: 10, hideTitle: 'yes', format: { style: 'plain', decimals: 99, suffix: ' reads per kb' }, evil: 1 },
+        y: { title: 'y'.repeat(300), min: 5, max: 5, format: { style: 'rainbow', decimals: 3 } },
+        z: { title: 'no such axis' }
+      }
+    }).axes).toEqual({
+      x: { title: 'Depth', min: 0, max: 10, format: { style: 'plain', decimals: 6, suffix: ' reads p' } },
+      y: { title: 'y'.repeat(80) }
+    });
+    expect(clean({ axes: { x: { min: 'abc', title: '   ' } } }).axes).toBeUndefined();
+    expect(clean({ axes: 'x' }).axes).toBeUndefined();
+    expect(clean({ axes: { y: { hideTitle: true, format: { suffix: '%' } } } }).axes).toEqual({ y: { hideTitle: true, format: { suffix: '%' } } });
+  });
+
+  test('subtitle, caption and notes-in-picture', () => {
+    expect(clean({ text: { subtitle: ' Run 2 ', caption: 'c'.repeat(900), notes: true, other: 1 } }).text)
+      .toEqual({ subtitle: 'Run 2', caption: 'c'.repeat(500), notes: true });
+    expect(clean({ text: { subtitle: 5, notes: 'yes' } }).text).toBeUndefined();
+    expect(R.shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' }, text: { caption: 'Source: me' } }, T).text).toEqual({ caption: 'Source: me' });
+    expect(R.shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }, T).text).toEqual({});
+  });
+
+  test('which axes a chart has decides which settings reach the drawing', () => {
+    const axes = { x: { title: 'X', min: 0, max: 20 }, y: { title: 'Y', min: 0, format: { style: 'plain' } } };
+    const shape = (spec) => R.shape(Object.assign({ axes }, spec), T);
+    expect(shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }).axisUse).toEqual({ x: 'number', y: 'number' });
+    expect(shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }).axes).toEqual(axes);
+    const bar = shape({ recipe: 'bar', cols: { label: 'gene', value: 'a' } });
+    expect(bar.axisUse).toEqual({ x: 'number', y: null });
+    expect(bar.axes).toEqual({ x: axes.x });
+    const box = shape({ recipe: 'box', cols: { value: 'a', group: 'group' } });
+    expect(box.axisUse).toEqual({ x: 'title', y: 'number' });
+    expect(box.axes).toEqual({ x: { title: 'X' }, y: axes.y });
+    expect(shape({ recipe: 'box', cols: { value: 'a' } }).axisUse).toEqual({ x: null, y: 'number' });
+    expect(shape({ recipe: 'heatmap', cols: { label: 'gene', values: ['a', 'b'] } }).axes).toEqual({});
+    expect(R.shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }, T).axes).toEqual({});
+  });
+
+  test('a range never hides data without saying so', () => {
+    const notes = (spec) => R.shape(spec, T).notes.join(' ');
+    expect(notes({ recipe: 'scatter', cols: { x: 'a', y: 'b' }, axes: { x: { max: 10 }, y: { min: 0 } } })).toMatch(/2 points are outside the axis range/);
+    expect(notes({ recipe: 'scatter', cols: { x: 'a', y: 'b' }, axes: { x: { min: 0, max: 100 } } })).toBe('');
+    expect(notes({ recipe: 'bar', cols: { label: 'gene', value: 'a' }, axes: { x: { max: 10 } } })).toMatch(/1 bars are cut short or hidden/);
+    expect(notes({ recipe: 'line', cols: { x: 'a', y: ['b'] }, axes: { y: { min: 0 } } })).toMatch(/1 values are outside the axis range/);
+    expect(notes({ recipe: 'box', cols: { value: 'a', group: 'group' }, axes: { y: { max: 10 } } })).toMatch(/1 boxes have values outside/);
+    expect(notes({ recipe: 'histogram', cols: { value: 'a' }, opts: { bins: 5 }, axes: { x: { max: 20 } } })).toMatch(/1 rows are outside the axis range/);
+  });
+
+  test('a log axis cannot start at or below zero: the lowest value is dropped with a note, the highest kept', () => {
+    const m = R.shape({ recipe: 'scatter', cols: { x: 'a', y: 'b' }, opts: { logX: true }, axes: { x: { min: 0, max: 100 }, y: { min: -50 } } }, T);
+    expect(m.axes).toEqual({ x: { max: 100 }, y: { min: -50 } });
+    expect(m.notes.join(' ')).toMatch(/log axis cannot start at or below zero/);
+  });
+
+  test('text and axis settings survive a link', () => {
+    const spec = clean({
+      axes: { x: { title: 'Depth (×)', min: -1.5, format: { style: 'scientific', decimals: 1 } }, y: { hideTitle: true } }, text: { subtitle: 'Run 2', notes: true }
+    });
+    expect(R.parseLink(R.buildLink('/u@x.org/home/a.tsv', spec)).spec).toEqual(spec);
+  });
+});
+
+describe('figure, labels, lines and marks', () => {
+  const T = R.parseTable('gene\tgroup\ta\tb\tlfc\tpadj\ng1\tx\t1\t10\t3\t0.0001\ng2\ty\t5\t-20\t-2\t0.001\ng3\tx\t9\t30\t0.1\t0.9\ng4\ty\t50\t400\t1.5\t0.00001\ng5\tx\t6\t20\t0.2\t0.5\n', 'x.tsv');
+  const clean = (extra) => R.validateSpec(Object.assign({ recipe: 'scatter', cols: { x: 'a', y: 'b', label: 'gene' } }, extra), T).spec;
+
+  test('figure size: a width is needed, numbers are kept within limits, the unit defaults to pixels', () => {
+    expect(clean({ size: { width: 89, height: 60, unit: 'mm', dpi: 300 } }).size).toEqual({ width: 89, height: 60, unit: 'mm', dpi: 300 });
+    expect(clean({ size: { width: 99999, unit: 'inches' } }).size).toEqual({ width: 4000, unit: 'px' });
+    expect(clean({ size: { width: 1, unit: 'mm' } }).size).toEqual({ width: 50, unit: 'mm' });
+    expect(clean({ size: { height: 300, dpi: 1200 } }).size).toBeUndefined();
+    expect(clean({ size: { dpi: 600 } }).size).toEqual({ dpi: 600 });
+    expect(clean({ text: { size: 99, nameLength: 3.6 } }).text).toEqual({ size: 16, nameLength: 8 });
+  });
+
+  test('labels, lines, marks and legend from a link are checked', () => {
+    const many = [];
+    for (let i = 0; i < 50; i++) many.push('g' + i);
+    const s = clean({
+      labels: { values: false, top: 999, names: many.concat(['g1', 5, null, '  ']) },
+      lines: [{ axis: 'x', value: '2', label: '  cut-off ' }, { axis: 'z', value: 1 }, { axis: 'y', value: 'no' }, { axis: 'y', value: 0 },
+        { axis: 'y', value: 1 }, { axis: 'y', value: 2 }, { axis: 'y', value: 3 }],
+      marks: { pointSize: 99, opacity: 0, lineWidth: 'thick', glow: true },
+      legend: 'sideways'
+    });
+    expect(s.labels.values).toBe(false);
+    expect(s.labels.top).toBe(50);
+    expect(s.labels.names.length).toBe(30);
+    expect(s.lines).toEqual([{ axis: 'x', value: 2, label: 'cut-off' }, { axis: 'y', value: 0 }, { axis: 'y', value: 1 }, { axis: 'y', value: 2 }]);
+    expect(s.marks).toEqual({ pointSize: 10, opacity: 0.1 });
+    expect(s.legend).toBeUndefined();
+    expect(clean({ legend: 'none' }).legend).toBe('none');
+    expect(clean({ legend: 'top' }).legend).toBeUndefined();
+    expect(clean({ labels: { top: 0 } }).labels).toBeUndefined();
+  });
+
+  test('reference lines only reach charts with a numeric axis for them', () => {
+    const lines = [{ axis: 'x', value: 5 }, { axis: 'y', value: -1 }];
+    const drawn = (spec) => R.shape(Object.assign({ lines }, spec), T).lines;
+    expect(drawn({ recipe: 'scatter', cols: { x: 'a', y: 'b' } })).toEqual(lines);
+    expect(drawn({ recipe: 'bar', cols: { label: 'gene', value: 'a' } })).toEqual([lines[0]]);
+    expect(drawn({ recipe: 'box', cols: { value: 'a' } })).toEqual([lines[1]]);
+    expect(drawn({ recipe: 'heatmap', cols: { label: 'gene', values: ['a', 'b'] } })).toEqual([]);
+    expect(drawn({ recipe: 'histogram', cols: { value: 'a' }, opts: { logY: true } })).toEqual([lines[0]]);
+  });
+
+  test('what the editor offers follows the chart', () => {
+    const use = (spec) => R.shape(spec, T).detailUse;
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b', label: 'gene' } })).toEqual({
+      points: true, pointNames: true, barValues: false, lineWidth: false, legend: false, names: false, lines: ['x', 'y']
+    });
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b' } }).pointNames).toBe(false);
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b', color: 'group' } }).legend).toBe(true);
+    expect(use({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj' } }).legend).toBe(true);
+    expect(use({ recipe: 'bar', cols: { label: 'gene', value: 'a' } })).toEqual({
+      points: false, pointNames: false, barValues: true, lineWidth: false, legend: false, names: true, lines: ['x']
+    });
+    expect(use({ recipe: 'line', cols: { y: ['a', 'b'] } })).toEqual({
+      points: false, pointNames: false, barValues: false, lineWidth: true, legend: true, names: true, lines: ['x', 'y']
+    });
+  });
+
+  test('point labels: named points first, then the top; volcano by significance among the hits', () => {
+    const v = (labels) => R.shape({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj', label: 'gene' }, labels }, T).pointLabels.map((p) => p.text);
+    expect(v({ top: 2 })).toEqual(['g4', 'g1']);
+    expect(v({ top: 50 })).toEqual(['g4', 'g1', 'g2']);
+    expect(v({ names: ['G3', 'nobody'], top: 1 })).toEqual(['g3', 'g4']);
+    expect(v({ names: ['g4'], top: 1 })).toEqual(['g4', 'g1']);
+    expect(v(undefined)).toEqual([]);
+    expect(R.shape({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj' }, labels: { top: 3 } }, T).pointLabels).toEqual([]);
+  });
+
+  test('point labels on a scatter plot: the furthest from the middle', () => {
+    const m = R.shape({ recipe: 'scatter', cols: { x: 'a', y: 'b', label: 'gene' }, labels: { top: 1 } }, T);
+    expect(m.pointLabels).toEqual([{ x: 50, y: 400, text: 'g4' }]);
+    expect(R.shape({ recipe: 'bar', cols: { label: 'gene', value: 'a' }, labels: { top: 3 } }, T).pointLabels).toEqual([]);
+  });
+
+  test('the largest settings of every kind still fit in a link', () => {
+    const names = [];
+    for (let i = 0; i < 30; i++) names.push(String(i).repeat(60).slice(0, 100));
+    const filters = [];
+    for (let i = 0; i < R.MAX_FILTERS; i++) filters.push({ col: 'group', op: 'in', value: names });
+    const series = [];
+    for (let i = 0; i < 12; i++) series.push(['s'.repeat(190) + i, '#123456']);
+    const spec = clean({
+      filters,
+      colors: { series, main: '#000000' },
+      labels: { names, top: 50 },
+      lines: [1, 2, 3, 4].map((v) => ({ axis: 'x', value: v, label: 'l'.repeat(40) })),
+      text: { subtitle: 's'.repeat(200), caption: 'c'.repeat(500), size: 7, nameLength: 40, notes: true },
+      axes: { x: { title: 't'.repeat(80), min: 0, max: 9, format: { style: 'plain', decimals: 2, suffix: ' percent' } }, y: { title: 't'.repeat(80) } },
+      size: { width: 183, height: 120, unit: 'mm', dpi: 600 },
+      marks: { pointSize: 3, opacity: 0.5, lineWidth: 2 },
+      legend: 'right',
+      title: 'T'.repeat(200)
+    });
+    expect(R.parseLink(R.buildLink('/u@x.org/home/a.tsv', spec)).spec).toEqual(spec);
+  });
+});
+
+describe('colors', () => {
+  const T = R.parseTable('gene\tgroup\ta\tb\tlfc\tpadj\ng1\tx\t1\t-2\t2\t0.001\ng2\ty\t3\t4\t-2\t0.001\ng3\tx\t5\t6\t0.1\t0.9\n', 'x.tsv');
+  const check = (colors) => R.validateSpec({ recipe: 'bar', cols: { label: 'gene' }, colors }, T).spec.colors;
+
+  test('only "#rrggbb" colors and known scale names are kept; anything else is dropped', () => {
+    expect(check({
+      main: '#AABBCC', up: 'red', down: 'url(javascript:alert(1))', scale: 'rainbow', diverging: 'purple_green', reverse: 'yes', extra: 1
+    })).toEqual({ main: '#aabbcc', diverging: 'purple_green' });
+    expect(check({ main: '#12345' })).toBeUndefined();
+    expect(check({ main: '#123456"><script>' })).toBeUndefined();
+    expect(check('blue')).toBeUndefined();
+    expect(check({ scale: 'green', reverse: true })).toEqual({ scale: 'green', reverse: true });
+  });
+
+  test('series colors: name and color pairs, no repeats, a limit, and names that are object keys are just names', () => {
+    const many = [];
+    for (let i = 0; i < 40; i++) many.push(['s' + i, '#000000']);
+    expect(check({ series: many }).series.length).toBe(12);
+    expect(check({ series: [['a', '#111111'], ['a', '#222222'], ['b', 'blue'], ['', '#333333'], 'x', [5, '#444444'], ['constructor', '#555555']] }).series)
+      .toEqual([['a', '#111111'], ['constructor', '#555555']]);
+  });
+
+  test('what can be colored follows the chart: one color, series, up and down, or a scale', () => {
+    const use = (spec) => R.shape(spec, T).colorUse;
+    expect(use({ recipe: 'bar', cols: { label: 'gene', value: 'a' } })).toEqual({ type: 'main' });
+    expect(use({ recipe: 'histogram', cols: { value: 'a' } })).toEqual({ type: 'main' });
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b' } })).toEqual({ type: 'main' });
+    expect(use({ recipe: 'stacked_bar', cols: { label: 'gene', values: ['a', 'b'] } })).toEqual({ type: 'series', names: ['a', 'b'] });
+    expect(use({ recipe: 'line', cols: { y: ['a', 'b'] } })).toEqual({ type: 'series', names: ['a', 'b'] });
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b', color: 'group' } })).toEqual({ type: 'series', names: ['x', 'y'] });
+    expect(use({ recipe: 'scatter', cols: { x: 'a', y: 'b', color: 'lfc' } })).toEqual({ type: 'scale', diverging: false });
+    expect(use({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj' } })).toEqual({ type: 'updown' });
+    expect(use({ recipe: 'heatmap', cols: { label: 'gene', values: ['a', 'b'] } })).toEqual({ type: 'scale', diverging: true });
+    expect(use({ recipe: 'heatmap', cols: { label: 'gene', values: ['a'] } })).toEqual({ type: 'scale', diverging: false });
+  });
+
+  test('the model carries the chosen colors; volcano up and down change, not significant stays gray', () => {
+    const m = R.shape({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj' }, colors: { up: '#f47230', down: '#6a4ce2' } }, T);
+    expect(m.palette).toEqual({ Up: '#f47230', Down: '#6a4ce2', 'Not significant': '#b9b9b9' });
+    expect(R.shape({ recipe: 'volcano', cols: { fc: 'lfc', p: 'padj' } }, T).palette.Up).toBe('#ec4647');
+    expect(R.shape({ recipe: 'bar', cols: { label: 'gene' }, colors: { main: '#008a17' } }, T).colors).toEqual({ main: '#008a17' });
+    expect(R.shape({ recipe: 'bar', cols: { label: 'gene' } }, T).colors).toEqual({});
+  });
+
+  test('setting and removing a series color by name', () => {
+    const spec = { recipe: 'line', cols: { y: ['a', 'b'] } };
+    expect(R.setSeriesColor(spec, 'a', '#FF0000')).toBe(true);
+    expect(R.setSeriesColor(spec, 'b', '#00ff00')).toBe(true);
+    expect(R.setSeriesColor(spec, 'a', '#0000ff')).toBe(true);
+    expect(spec.colors).toEqual({ series: [['b', '#00ff00'], ['a', '#0000ff']] });
+    expect(R.setSeriesColor(spec, 'b', 'green')).toBe(false);
+    expect(R.setSeriesColor(spec, 'a', null)).toBe(true);
+    expect(R.setSeriesColor(spec, 'b', null)).toBe(true);
+    expect(spec.colors).toBeUndefined();
+  });
+
+  test('colors survive a link with filters', () => {
+    const spec = R.validateSpec({
+      recipe: 'stacked_bar', cols: { label: 'gene', values: ['a', 'b'] }, colors: { series: [['a', '#111111']], scale: 'gray' }, filters: [{ col: 'a', op: 'gt', value: 0 }]
+    }, T).spec;
+    expect(R.parseLink(R.buildLink('/u@x.org/home/a.tsv', spec)).spec).toEqual(spec);
+  });
+
+  test('how alike two colors look: same is 0, black and white far apart, near shades close', () => {
+    expect(R.colorDistance('#257de0', '#257DE0')).toBe(0);
+    expect(R.colorDistance('#000000', '#ffffff')).toBeCloseTo(100, 0);
+    expect(R.colorDistance('#257de0', '#2a80e2')).toBeLessThan(15);
+    expect(R.colorDistance('#257de0', '#f47230')).toBeGreaterThan(15);
+    expect(R.colorDistance('#fffff0', '#ffffff')).toBeLessThan(15);
+    expect(R.colorDistance('blue', '#ffffff')).toBe(Infinity);
   });
 });
 
