@@ -1691,6 +1691,12 @@ body footer.main-footer ul.left {
 .viz-bar-meta { color: #666666; margin-left: 12px; font-size: 12px; }
 .viz-bar-buttons { display: flex; align-items: center; gap: 6px; }
 .viz-saved-note { font-size: 12px; color: #006c10; margin-right: 6px; }
+.viz-ask { display: flex; gap: 6px; padding: 0 12px 8px; margin: 0; }
+.viz-ask input[type="text"] { flex: 1 1 auto; min-width: 0; box-sizing: border-box; padding: 5px 8px; font-size: 13px; border: 1px solid #c2c2c2; border-radius: 4px; background: #ffffff; color: #191919; }
+.viz-ask input[type="text"]:disabled { background: #f1f1f1; color: #666666; }
+.viz-ask-note { padding: 0 12px 8px; font-size: 12px; color: #666666; overflow-wrap: anywhere; }
+.viz-ask-note:empty { display: none; }
+.viz-ask-note .viz-link { margin-left: 10px; }
 .viz-form { padding: 0; border-right: 1px solid #e7e7e7; background: #f9f9f9; }
 .viz-stage { padding: 12px; background: #ffffff; }
 .viz-form-body { padding: 10px 12px 20px; font-size: 13px; }

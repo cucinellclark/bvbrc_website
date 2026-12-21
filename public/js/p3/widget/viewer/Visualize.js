@@ -10,14 +10,17 @@
  * Settings from the address are untrusted: they only choose among the
  * prepared charts, and every column is checked against the file.
  *
- * Nothing is saved unless Save is clicked.
+ * Nothing is saved unless Save is clicked. That holds for a change asked of
+ * the Copilot in the box under the header too (askCopilot): it changes the
+ * settings on the page like the form does.
  */
 define([
   'dojo/_base/declare', 'dojo/_base/lang', 'dojo/dom-construct', 'dojo/topic',
-  'dijit/layout/ContentPane', './Base', '../../WorkspaceManager', '../viz/Recipes', '../viz/ChartView'
+  'dijit/layout/ContentPane', './Base', '../../WorkspaceManager', '../viz/Recipes', '../viz/ChartView',
+  '../viz/ChartAssistant'
 ], function (
   declare, lang, domConstruct, Topic,
-  ContentPane, ViewerBase, WS, Recipes, ChartView
+  ContentPane, ViewerBase, WS, Recipes, ChartView, ChartAssistant
 ) {
 
   function el(tag, attrs, parent, text) {
@@ -111,6 +114,7 @@ define([
       var self = this;
       var request = this._request = {};
       this._edited = false;
+      this.cancelCopilot();
       this.showMessage('Reading the file…');
       ChartView.load(path).then(function (loaded) {
         if (self._request !== request) return; // a newer file was opened meanwhile
@@ -192,11 +196,121 @@ define([
           }
         });
       }, true);
+      this.buildAsk();
       this.layout();
     },
 
     currentTitle: function () {
       return (this.spec && this.spec.title) || Recipes.defaultTitle(this.spec, this.path);
+    },
+
+    // ---------------------------------------------------------------- ask the Copilot
+
+    /** The box under the header: a change to the chart in words. */
+    buildAsk: function () {
+      var self = this;
+      this._askNote = null;
+      if (!ChartAssistant.available()) return;
+      var row = el('form', { 'class': 'viz-ask' }, this.header.containerNode);
+      var input = this._askInput = el('input', {
+        type: 'text', maxlength: 500, 'aria-label': 'Ask the Copilot to change this chart', placeholder: 'Ask the Copilot to change this chart'
+      }, row);
+      this._askButton = el('button', { type: 'submit', 'class': 'viz-button' }, row, 'Ask');
+      this._askNote = el('div', { 'class': 'viz-ask-note' }, this.header.containerNode);
+      row.onsubmit = function (evt) {
+        evt.preventDefault();
+        if (self._asking) self.cancelCopilot('Stopped. The chart was not changed.');
+        else if (input.value.trim()) self.askCopilot(input.value.trim());
+      };
+    },
+
+    /** A line under the box, with buttons: [[label, handler]]. */
+    askNote: function (text, buttons, isError) {
+      var note = this._askNote;
+      if (!note) return;
+      while (note.firstChild) note.removeChild(note.firstChild);
+      note.className = 'viz-ask-note' + (isError ? ' viz-error' : '');
+      if (text) el('span', {}, note, text);
+      (buttons || []).forEach(function (b) {
+        el('button', { type: 'button', 'class': 'viz-link' }, note, b[0]).onclick = b[1];
+      });
+      this.layout();
+    },
+
+    currentSpec: function () {
+      return Recipes.validateSpec(this.spec, this.table).spec;
+    },
+
+    askCopilot: function (text) {
+      var self = this;
+      var before = this.currentSpec();
+      if (!before || this._asking) return;
+      var sent = JSON.stringify(before);
+      var asking = this._asking = ChartAssistant.ask({ path: this.path, spec: before, text: text });
+      this._askButton.textContent = 'Stop';
+      this._askInput.disabled = true;
+      this.askNote('The Copilot is working on it…');
+      var finish = function () {
+        if (self._asking !== asking) return false; // stopped, or another file was opened
+        self._asking = null;
+        self._askButton.textContent = 'Ask';
+        self._askInput.disabled = false;
+        return true;
+      };
+      asking.promise.then(function (answer) {
+        if (!finish()) return;
+        var link = answer.link;
+        if (!link || Recipes.servicePath(link.path) !== Recipes.servicePath(self.path)) {
+          self.askNote(answer.text || 'The Copilot did not change the chart.');
+          return;
+        }
+        var checked = Recipes.validateSpec(link.spec, self.table);
+        if (!checked.ok) {
+          self.askNote('The Copilot’s chart does not fit this file: ' + checked.errors.join(' '), null, true);
+          return;
+        }
+        if (JSON.stringify(checked.spec) === sent) {
+          self.askNote(answer.text || 'The chart is already like that.');
+          return;
+        }
+        var apply = function () {
+          var undoTo = self.currentSpec();
+          self.replaceSpec(checked.spec);
+          self._askInput.value = '';
+          self.askNote((answer.text ? answer.text + ' ' : '') + 'Changed by the Copilot. Not saved.', [['Undo', function () {
+            self.replaceSpec(undoTo);
+            self.askNote('The change was undone.');
+          }]]);
+        };
+        // the chart was changed by hand while the Copilot worked: ask before replacing that
+        if (JSON.stringify(self.currentSpec()) !== sent) {
+          self.askNote('The Copilot’s chart is ready, but you changed the chart in the meantime.', [['Use the Copilot’s chart', apply]]);
+        } else {
+          apply();
+        }
+      }, function (err) {
+        if (!finish()) return;
+        self.askNote(Recipes.errorText(err, 'The Copilot could not answer.') + ' The chart was not changed.', null, true);
+      });
+    },
+
+    cancelCopilot: function (note) {
+      var asking = this._asking;
+      this._asking = null;
+      if (!asking) return;
+      asking.cancel();
+      if (this._askButton) this._askButton.textContent = 'Ask';
+      if (this._askInput) this._askInput.disabled = false;
+      if (note) this.askNote(note);
+    },
+
+    /** Put other settings in place of the current ones: form, chart and address follow. */
+    replaceSpec: function (spec) {
+      this.spec = JSON.parse(JSON.stringify(spec));
+      this._edited = true;
+      this._colorOpen = null;
+      this.buildForm();
+      this.draw();
     },
 
     // ---------------------------------------------------------------- form

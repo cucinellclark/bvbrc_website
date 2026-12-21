@@ -803,3 +803,47 @@ describe('leaving out names that are numbers, and heatmap columns', () => {
     expect(R.heatmapColumns(spec({ label: 'id', group: 'site', values: ['s2', 's1'] }), t)).toEqual(['s2']);
   });
 });
+
+describe('the Copilot box in the editor', () => {
+  const t = R.parseTable('gene\tfc\tp\tbase\ng1\t2\t0.01\t50\ng2\t-3\t0.001\t500\n', 'x.tsv');
+  const spec = R.validateSpec({
+    recipe: 'volcano',
+    cols: { fc: 'fc', p: 'p', label: 'gene' },
+    opts: { pCut: 0.01 },
+    title: 'T',
+    filters: [{ col: 'base', op: 'gt', value: 10 }],
+    colors: { up: '#7b3294' },
+    labels: { top: 5 },
+    lines: [{ axis: 'y', value: 2 }],
+    legend: 'bottom',
+    marks: { opacity: 0.5 },
+    text: { subtitle: 's' }
+  }, t).spec;
+
+  test('the settings as tool arguments: defaults left out, looks grouped', () => {
+    expect(R.toolArguments(spec)).toEqual({
+      chart: 'volcano',
+      columns: { fc: 'fc', p: 'p', label: 'gene' },
+      options: { pCut: 0.01 },
+      title: 'T',
+      filters: [{ col: 'base', op: 'gt', value: 10 }],
+      colors: { up: '#7b3294' },
+      labels: { top: 5 },
+      lines: [{ axis: 'y', value: 2 }],
+      appearance: { text: { subtitle: 's' }, legend: 'bottom', marks: { opacity: 0.5 } }
+    });
+    const stacked = R.validateSpec({ recipe: 'stacked_bar', cols: { label: 'gene', values: ['fc', 'base'] }, colors: { series: [['fc', '#112233']] } }, t).spec;
+    expect(R.toolArguments(stacked)).toEqual({ chart: 'stacked_bar', columns: { label: 'gene', values: ['fc', 'base'] }, colors: { series: { fc: '#112233' } } });
+    expect(R.editorContext('/public/u@x.org/home/x.tsv', stacked)).toContain('"path":"/u@x.org/home/x.tsv"');
+  });
+
+  test('the chart link and the words of an answer', () => {
+    const link = 'https://www.bv-brc.org' + R.buildLink('/u@x.org/home/my file.tsv', spec);
+    const answer = 'Done: the **up** genes are purple.\n\n[Volcano plot of x](<' + link + '>)';
+    expect(R.chartLinkIn(answer)).toEqual({ path: '/u@x.org/home/my file.tsv', spec });
+    expect(R.chartLinkIn('See [a](' + link + ').').spec).toEqual(spec);
+    expect(R.plainAnswer(answer)).toBe('Done: the up genes are purple.');
+    expect(R.chartLinkIn('There is no background setting.')).toBeNull();
+    expect(R.chartLinkIn('https://www.bv-brc.org/view/Visualize/u@x.org/home/x.tsv')).toBeNull();
+  });
+});

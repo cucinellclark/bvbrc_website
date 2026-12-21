@@ -2018,6 +2018,73 @@
     return text ? text.slice(0, 300) : fallback;
   }
 
+  // ------------------------------------------------------------ the Copilot in the editor
+
+  /**
+   * A checked spec as the arguments of the Copilot's visualize_file tool
+   * (bvbrc-mcp), so the model can send them back with one thing changed.
+   * Options still at their default are left out.
+   */
+  function toolArguments(spec) {
+    var recipe = RECIPE_BY_ID[spec.recipe];
+    var out = { chart: spec.recipe, columns: spec.cols || {} };
+    var options = {};
+    recipe.options.forEach(function (o) {
+      var v = (spec.opts || {})[o.key];
+      if (v !== undefined && v !== o['default']) options[o.key] = v;
+    });
+    if (Object.keys(options).length) out.options = options;
+    if (spec.title) out.title = spec.title;
+    if (spec.filters) out.filters = spec.filters;
+    if (spec.colors) {
+      out.colors = {};
+      Object.keys(spec.colors).forEach(function (key) {
+        if (key !== 'series') { out.colors[key] = spec.colors[key]; return; }
+        out.colors.series = {};
+        spec.colors.series.forEach(function (pair) { out.colors.series[pair[0]] = pair[1]; });
+      });
+    }
+    if (spec.labels) out.labels = spec.labels;
+    if (spec.lines) out.lines = spec.lines;
+    var appearance = {};
+    ['text', 'axes', 'legend', 'marks', 'size'].forEach(function (key) {
+      if (spec[key] !== undefined) appearance[key] = spec[key];
+    });
+    if (Object.keys(appearance).length) out.appearance = appearance;
+    return out;
+  }
+
+  /** What the Copilot is told about the chart open in the editor. Read by the workspace agent's prompt. */
+  function editorContext(path, spec) {
+    var args = toolArguments(spec);
+    args.path = servicePath(path);
+    return 'CHART EDITOR: the user is in the chart editor, and their message asks for a change to the chart that is open.\n'
+      + 'The open chart, as visualize_file arguments:\n' + JSON.stringify(args);
+  }
+
+  /** The last chart link in a Copilot answer, read with parseLink; null when it has none. */
+  function chartLinkIn(answer) {
+    var found = String(answer || '').match(/(?:https?:\/\/[^\/\s<>()]+)?\/view\/Visualize\/[^\s<>()\]]+/g) || [];
+    for (var i = found.length - 1; i >= 0; i--) {
+      var link = parseLink(found[i]);
+      if (link && link.spec) return link;
+    }
+    return null;
+  }
+
+  /** A Copilot answer as plain text: links and markdown marks taken out. */
+  function plainAnswer(answer) {
+    return String(answer || '')
+      .replace(/!?\[([^\]]*)\]\(<[^>]*>\)/g, '')
+      .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, '')
+      .replace(/(?:https?:\/\/[^\/\s<>()]+)?\/view\/Visualize\/[^\s<>()\]]+/g, '')
+      .replace(/[*_`#>]+/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([.,;:])/g, '$1')
+      .trim()
+      .slice(0, 600);
+  }
+
   // ------------------------------------------------------------ saved charts
 
   function isChartFile(name) {
@@ -2101,6 +2168,10 @@
     pathFromPathname: pathFromPathname,
     servicePath: servicePath,
     errorText: errorText,
+    toolArguments: toolArguments,
+    editorContext: editorContext,
+    chartLinkIn: chartLinkIn,
+    plainAnswer: plainAnswer,
     isChartFile: isChartFile,
     toChartFile: toChartFile,
     fromChartFile: fromChartFile,

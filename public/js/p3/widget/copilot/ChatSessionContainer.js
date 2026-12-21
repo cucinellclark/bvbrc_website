@@ -813,6 +813,15 @@ define([
         /**
          * Gets the current path state
          */
+        /**
+         * The chart editor keeps its settings in the address as one long
+         * encoded value, which changes with every edit and says nothing to a
+         * model; the page is described by its file path alone.
+         */
+        _readablePath: function(path) {
+            return /^\/view\/Visualize\//.test(path) ? path.replace(/#.*$/, '') : path;
+        },
+
         _getPathState: function() {
             this.path = window.location.pathname;
             if (window.location.search && window.location.search !== '') {
@@ -821,6 +830,7 @@ define([
             if (window.location.hash && window.location.hash !== '') {
                 this.path += window.location.hash;
             }
+            this.path = this._readablePath(this.path);
             this.copilotApi.getPathState(this.path).then(lang.hitch(this, function(state) {
                 if (state && state.message == 'success' && state.pathState) {
                     this.pathState = state.pathState;
@@ -847,6 +857,7 @@ define([
             if (window.location.hash && window.location.hash !== '') {
                 currentPath += window.location.hash;
             }
+            currentPath = this._readablePath(currentPath);
             if (currentPath !== this.path) {
                 console.log('Path changed from', this.path, 'to', currentPath);
                 this._getPathState();
